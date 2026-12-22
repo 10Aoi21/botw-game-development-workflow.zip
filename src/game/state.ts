@@ -31,6 +31,8 @@ export class GameState {
   hearts = 3;
   hp = 12;
   rupees = 0;
+  arrows = 10;
+  hasBow = false;
   seeds = 0;
   orbs = 0;
   towers = 0;

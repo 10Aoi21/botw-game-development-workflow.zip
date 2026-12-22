@@ -112,6 +112,18 @@ export function Shop({ h, game }: { h: HudState; game: Game | null }) {
                   </div>
                 );
               })}
+              <div className="rounded-2xl border border-amber-200/40 bg-amber-200/10 p-4 text-center">
+                <div className="text-4xl">🏹</div>
+                <div className="mt-1 text-[14px] font-bold">弓</div>
+                <div className="text-[11px] text-white/60">T長押しで構え、クリックで射る{h.hasBow ? '（所持中）' : ''}</div>
+                <div className="mt-3"><Btn primary disabled={h.hasBow || h.rupees < 150} onClick={() => game?.buyBow()}>{h.hasBow ? '所持中' : '買う（150◆）'}</Btn></div>
+              </div>
+              <div className="rounded-2xl border border-white/12 bg-white/5 p-4 text-center">
+                <div className="text-4xl">➶</div>
+                <div className="mt-1 text-[14px] font-bold">矢 ×10</div>
+                <div className="text-[11px] text-white/60">現在の矢 ×{h.arrows}</div>
+                <div className="mt-3"><Btn primary disabled={h.rupees < 30} onClick={() => game?.buyArrows()}>買う（30◆）</Btn></div>
+              </div>
               <div className="col-span-full text-[12px] text-white/50">武器欄は4枠まで。新しい武器を買うと自動で装備される。耐久が尽きると砕ける。</div>
             </div>
           )}

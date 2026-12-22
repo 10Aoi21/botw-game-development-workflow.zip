@@ -6,7 +6,7 @@ import { World, MAP_LABELS, type Interactable, type ShrineInfo } from './world';
 import { Player, type PState } from './player';
 import { Enemy, Arrows, arrowSystem, type EnemyKind } from './enemies';
 import { audio } from './audio';
-import { buildMapCanvas, buildElevationCanvas, heightAt, temperatureAt, tempSeverity, HALF, WORLD_SIZE } from './terrain';
+import { buildMapCanvas, buildElevationCanvas, heightAt, temperatureAt, tempSeverity, findSpot, HALF, WORLD_SIZE } from './terrain';
 import { clamp } from './noise';
 import { loadSave, writeSave, type SaveData } from './save';
 import type { WeaponId } from './weapons';
@@ -19,6 +19,7 @@ import { ARMORS, ARMOR_IDS, ARMOR_SLOTS, isArmorId, type ArmorSlot } from './arm
 import { WEAPONS } from './weapons';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { Bomb, bombDamageAt, castStasis } from './runes';
+import { Horse } from './horse';
 
 const FONT = '"Zen Kaku Gothic New","Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif';
 
@@ -153,6 +154,10 @@ export interface HudState {
   boss: { name: string; ratio: number; phase2: boolean } | null;
   runes: { bombReady: number; stasisReady: number; bombs: number; padConnected: boolean };
   settings: Settings;
+  aiming: boolean;
+  arrows: number;
+  hasBow: boolean;
+  riding: { name: string; staminaRatio: number; exhausted: boolean } | null;
 }
 
 export interface GameOptions {
@@ -217,6 +222,7 @@ export class Game {
   private tempWarnT = 0;
   private curTemp = 17;
   private boss: Enemy | null = null;
+  private horses: Horse[] = [];
 
   // 地図の状態
   private mapLayer: 'terrain' | 'elev' = 'terrain';
@@ -283,6 +289,31 @@ export class Game {
     });
     this.baseCount = this.enemies.length;
     this.player.enemies = this.enemies;
+
+    // 馬：調教済み2頭（台地と東の平野）と野生馬1頭
+    {
+      const s1 = findSpot(-38, 32, { minH: 28, maxH: 48, flat: 2.2, maxR: 70 });
+      const s2 = findSpot(185, 20, { minH: 3, maxH: 35, flat: 2.2, maxR: 110 });
+      const s3 = findSpot(65, -245, { minH: 4, maxH: 40, flat: 2.5, maxR: 130 });
+      this.horses = [
+        new Horse(this.scene, this.world, s1.x, s1.z, '白馬ルーメン', true, 1),
+        new Horse(this.scene, this.world, s2.x, s2.z, '茶馬ダイチ', true, 0),
+        new Horse(this.scene, this.world, s3.x, s3.z, '野生馬', false, 2),
+      ];
+      for (const h of this.horses) {
+        this.world.interactables.push({
+          pos: h.pos,
+          radius: 3.6,
+          prompt: (pp) => {
+            if (h.state === 'ridden' || this.player.state === 'ride' || this.player.dead) return null;
+            if (h.state === 'flee') return '馬が逃げている…距離を置いてしゃがみ移動でそっと近づこう';
+            void pp;
+            return 'E: ' + (h.owned ? '乗る' : 'そっと乗る') + ' — ' + h.name;
+          },
+          action: () => this.tryMount(h),
+        });
+      }
+    }
 
     // マップ
     this.mapTerrain = buildMapCanvas(this.world.terrain.colors);
@@ -422,6 +453,22 @@ export class Game {
     audio.volume = this.settings.volume;
     audio.setMuted(this.settings.muted);
     this.resize();
+  }
+
+  // ── タッチ操作用 ──
+  setTouchMove(x: number, y: number) {
+    this.input.touchX = x;
+    this.input.touchY = y;
+  }
+  touchPress(code: string) {
+    this.input.press(code);
+  }
+  touchKey(code: string, held: boolean) {
+    this.input.touchKey(code, held);
+  }
+  touchLook(dx: number, dy: number) {
+    this.input.mouseDX += dx;
+    this.input.mouseDY += dy;
   }
 
   updateSettings(patch: Partial<Settings>) {
@@ -634,6 +681,58 @@ export class Game {
   }
 
   // ── ルーン（爆弾・時間停止） ──
+  private tryMount(h: Horse) {
+    if (this.player.state === 'ride') return;
+    if (!h.owned && this.player.speed > 4.5 && !this.player.crouching) {
+      h.frighten();
+      this.gs.toast('馬が驚いて逃げた！ しゃがんでゆっくり、背後から近づこう', 'warn', 6);
+      return;
+    }
+    this.player.mountHorse(h);
+    this.gs.toast(`${h.name}に乗った！ Shiftでギャロップ、Spaceでジャンプ、Eで下馬`, 'good', 7);
+    this.gs.tip('ride', '騎乗中も攻撃できる。ギャロップは馬のスタミナを消費する。Xキーで笛を吹けば調教済みの馬が寄ってくる', 9);
+    this.updateQuests();
+    this.pushHud();
+  }
+
+  private whistle() {
+    const p = this.player.pos;
+    let best: Horse | null = null;
+    let bd = 85;
+    for (const h of this.horses) {
+      if (!h.owned || h.state === 'ridden') continue;
+      const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z);
+      if (d < bd) { bd = d; best = h; }
+    }
+    audio.play('whistle');
+    if (!best) {
+      this.gs.toast('呼べる調教済みの馬が近くにいない', 'info');
+      return;
+    }
+    best.callTo(p.x, p.z);
+    this.gs.toast(`${best.name}が寄ってきた！`, 'good');
+    this.gs.flags.whistled = true;
+  }
+
+  buyBow() {
+    if (this.gs.hasBow) { this.gs.toast('もう弓を持っている', 'info'); return; }
+    if (!this.spend(150)) { this.pushHud(); return; }
+    this.gs.hasBow = true;
+    this.gs.flags.hasBow = true;
+    this.gs.flags.bought = true;
+    audio.play('buy');
+    this.gs.toast('弓を買った！ Tキー長押しで構え、クリックで射る', 'item', 7);
+    this.pushHud();
+  }
+  buyArrows() {
+    if (!this.spend(30)) { this.pushHud(); return; }
+    this.gs.arrows += 10;
+    this.gs.flags.bought = true;
+    audio.play('buy');
+    this.gs.toast('矢 ×10 を買った', 'item');
+    this.pushHud();
+  }
+
   private throwBomb() {
     if (this.bombCd > 0 || this.player.dead) return;
     if (this.bombs.length >= 3) {
@@ -1418,6 +1517,13 @@ export class Game {
     this.camPitch = clamp(this.camPitch, -0.55, 1.35);
     if (inp.wheel !== 0) this.camDistBase = clamp(this.camDistBase + inp.wheel * 0.005, 3.2, 12);
 
+    if (this.player.state === 'ride' && inp.edge('KeyE') && !this.gs.dialogue) {
+      this.player.dismountHorse();
+      audio.play('talk');
+      inp.consume();
+    }
+    if (!this.gs.dialogue && !this.player.dead && inp.edge('KeyX')) this.whistle();
+
     this.handleInteract();
 
     const p = this.player;
@@ -1433,7 +1539,8 @@ export class Game {
     this.updateBoss();
     this.updateTemperature(dt);
     for (const e of this.enemies) e.update(dt, p, this.time, this.enemies);
-    this.arrows.update(dt, p);
+    for (const h of this.horses) h.update(dt, p);
+    this.arrows.update(dt, p, this.enemies);
     this.updateTrial(dt);
 
     this.world.update(dt, this.time, p.pos, this.env.night);
@@ -1526,6 +1633,10 @@ export class Game {
     if (gs.towers >= 2) this.unlockMemory('tower2');
     if (gs.towers >= 2 && gs.shrines >= 4) this.unlockMemory('final');
     if (f.bossDown) this.unlockMemory('boss');
+    if (f.rodeHorse) this.unlockMemory('horse');
+    if (f.hasBow) this.unlockMemory('bowmem');
+    if (f.visitedDesert) this.unlockMemory('desert');
+    if (f.visitedSnow) this.unlockMemory('snow');
     if (p0.crouching) gs.tip('stealth', 'しゃがみステルス中。敵に気づかれにくく、背後の一撃は3倍ダメージ！', 8);
   }
 
@@ -1542,6 +1653,8 @@ export class Game {
     if (gs.shrines === 0 && this.playTime > 70) gs.tip('shrine', '祠の入口で E を押すと試練が始まる。クリアでハートの器が増える', 9);
     if (p.crouching) gs.tip('stealth2', 'しゃがみ中は敵の視界が狭くなる。背後からの攻撃は3倍！', 8);
     if (p.inUpdraft && p.state !== 'ground') gs.tip('updraft', '上昇気流に乗った！風に押されて高く舞い上がる', 7);
+    if (gs.hasBow) gs.tip('bow', '弓：Tキー長押しで構え、クリックで射る。落下中は時間の流れが緩やかになる', 8);
+    if (p.state === 'ride') gs.tip('ride2', '騎乗中：Shiftギャロップ（馬スタミナ消費）/ Spaceジャンプ / Eで下馬 / Xで笛', 8);
     if (gs.towers === 0 && p.pos.y > 20 && p.state === 'air') gs.tip('air', '空中でSpaceをもう一度押すとパラセールが開く', 6);
   }
 
@@ -1555,6 +1668,7 @@ export class Game {
       shrines: this.world.shrines,
       npc: { x: this.world.npcPos.x, z: this.world.npcPos.z },
       boss: { x: this.world.bossPos.x, z: this.world.bossPos.z },
+      horses: this.horses.map((h) => ({ x: h.pos.x, z: h.pos.z, owned: h.owned })),
       from: { x: this.player.pos.x, z: this.player.pos.z },
       weaponKinds: kinds,
     });
@@ -1614,6 +1728,8 @@ export class Game {
         hearts: gs.hearts,
         hp: gs.hp,
         rupees: gs.rupees,
+        arrows: gs.arrows,
+        hasBow: gs.hasBow,
         seeds: gs.seeds,
         orbs: gs.orbs,
         towers: gs.towers,
@@ -1630,6 +1746,7 @@ export class Game {
       enemies: this.enemies.slice(0, this.baseCount).map((e) => e.saveState()),
       weapons: this.player.weaponSave(),
       armor: { owned: [...gs.armorOwned], equipped: { ...gs.armorEquipped } },
+      horses: this.horses.map((h) => h.saveState()),
       world: this.world.serialize(),
       explored: this.explored.toDataURL('image/png'),
       hour: this.env.hour,
@@ -1663,6 +1780,14 @@ export class Game {
       gs.hearts = d.gs.hearts;
       gs.hp = Math.min(d.gs.hp, gs.maxHp);
       gs.rupees = d.gs.rupees;
+      gs.arrows = d.gs.arrows ?? 10;
+      gs.hasBow = !!d.gs.hasBow || !!gs.flags.hasBow;
+      if (d.horses) {
+        d.horses.forEach((hs, i) => {
+          this.horses[i]?.loadState(hs.x, hs.z, hs.yaw, hs.owned);
+        });
+      }
+      if (this.player.state === 'ride') this.player.dismountHorse();
       gs.seeds = d.gs.seeds;
       gs.orbs = d.gs.orbs;
       gs.towers = d.gs.towers;
@@ -2070,6 +2195,8 @@ export class Game {
       this.pendingRegion = '';
       const reg = this.world.regionAt(p.x, p.z);
       this.gs.showBanner(reg.name, reg.sub);
+      if (reg.name === '灼砂の荒野') this.gs.flags.visitedDesert = true;
+      if (reg.name === '灰嶺山脈' && p.y > 52) this.gs.flags.visitedSnow = true;
     } else this.pendingRegion = r;
   }
 
@@ -2300,7 +2427,7 @@ export class Game {
             trial: obj.trial,
           }
         : this.quests.every((q) => !q.main || q.done)
-          ? { title: '第一章 完', sub: '光る綿毛や野営地…まだ見ぬ世界を歩こう', dist: null, trial: false }
+          ? { title: gs.flags.bossDown ? '第二章 完 ― 星の旅人' : '第一章 完', sub: '光る綿毛や野営地…まだ見ぬ世界を歩こう', dist: null, trial: false }
           : null,
       weapon: this.player.weaponInfo(),
       buffs: (Object.keys(gs.buffs) as Effect[]).map((e) => ({ effect: e, t: gs.buffs[e]!.t, level: gs.buffs[e]!.level })),
@@ -2349,6 +2476,10 @@ export class Game {
       boss: this.boss && this.boss.alive ? { name: this.boss.name, ratio: Math.max(0, this.boss.hp / this.boss.maxHp), phase2: this.boss.phase2 } : null,
       runes: { bombReady: clamp(1 - this.bombCd / 1.1, 0, 1), stasisReady: clamp(1 - this.stasisCd / 6, 0, 1), bombs: this.bombs.length, padConnected: this.input.padConnected },
       settings: { ...this.settings },
+      aiming: p.aiming,
+      arrows: gs.arrows,
+      hasBow: gs.hasBow,
+      riding: p.horse ? { name: p.horse.name, staminaRatio: p.horse.stamina / p.horse.maxStamina, exhausted: p.horse.exhausted } : null,
     });
   }
 }

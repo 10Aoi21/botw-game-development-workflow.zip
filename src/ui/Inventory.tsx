@@ -421,8 +421,10 @@ export function Inventory({ h, game }: { h: HudState; game: Game | null }) {
                 ['📱', '旅の石版', '世界の地図と記憶を映す不思議な石版。Mで開き、ピンを立てて目的地を決められる。'],
                 ['🌟', `星のかけら ×${h.inv.orbs}`, '祠の試練を越えた証。胸の奥の光と響き合い、ハートの器を広げてくれる。'],
                 ['✨', `光る綿毛 ${h.inv.seeds}/${h.totalSeeds}`, '星見の民の子どもたちが願いを託した綿毛。木のそばで瞬いている。'],
-                ['📖', `記憶 ${h.inv.memories}/11`, '失った記憶のかけら。塔や祠、出会いをきっかけに思い出していく。'],
+                ['📖', `記憶 ${h.inv.memories}/15`, '失った記憶のかけら。塔や祠、出会いをきっかけに思い出していく。'],
                 ['◆', `ルピー ${h.rupees}`, '旅の通貨。ミナの店で食材・武器・防具・ハートの器が買える。集めた食材や料理は売ることもできる。'],
+                ['🏹', h.hasBow ? `弓と矢 ×${h.arrows}` : '弓（まだ持っていない）', 'T長押しで構え、クリックで射る。空中では落下が緩やかになる。矢は店で買える。'],
+                ['🐎', h.riding ? `騎乗中 — ${h.riding.name}` : '馬の笛', '調教済みの馬は Xキーで呼べる。野生馬はしゃがんでそっと近づこう。'], 
               ].map(([icon, name, desc]) => (
                 <div key={name} className="flex items-start gap-4 rounded-2xl border border-white/10 bg-white/5 p-4">
                   <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-black/25 text-3xl">{icon}</div>

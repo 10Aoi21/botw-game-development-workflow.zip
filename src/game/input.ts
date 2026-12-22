@@ -12,6 +12,9 @@ export class Input {
   /** ゲームパッド左スティック（-1..1） */
   padX = 0;
   padY = 0;
+  /** タッチスティック（左スティック相当） */
+  touchX = 0;
+  touchY = 0;
   /** ゲームパッド右スティック（カメラ） */
   padRX = 0;
   padRY = 0;
@@ -112,6 +115,9 @@ export class Input {
     if (edge(9)) press('KeyP');
     if (edge(8)) press('Tab');
     if (edge(1)) press('KeyM');
+    // LT長押しで弓構え（KeyT）。キーボードのTは消さない
+    if (b(6)) { if (this.enabled) this.keys.add('KeyT'); }
+    else if (this.padPrev[6]) this.keys.delete('KeyT');
     // ガードは保持式としてキー集合に載せる
     if (b(1) || b(7)) { if (this.enabled) { this.keys.add('KeyF'); this.padHeldKey = 'KeyF'; } }
     else if (this.padHeldKey) { this.keys.delete(this.padHeldKey); this.padHeldKey = null; }
@@ -119,6 +125,17 @@ export class Input {
     if (b(10)) { if (this.enabled) this.keys.add('ShiftLeft'); }
     else if (this.padPrev[10]) this.keys.delete('ShiftLeft');
     this.padPrev = gp.buttons.map((x) => x.pressed);
+  }
+
+  /** 外部（タッチUIなど）から押下イベントを流す */
+  press(code: string) {
+    if (this.enabled) this.pressed.add(code);
+  }
+  /** 外部からキーの保持状態を切り替える */
+  touchKey(code: string, held: boolean) {
+    if (!this.enabled) return;
+    if (held) this.keys.add(code);
+    else this.keys.delete(code);
   }
 
   down(code: string) {

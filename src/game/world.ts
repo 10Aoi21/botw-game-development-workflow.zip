@@ -147,7 +147,7 @@ export interface ShrineInfo {
   glow: THREE.MeshLambertMaterial;
 }
 
-export type PickupType = 'apple' | 'meat' | 'seed' | 'rupee' | 'weapon' | 'mushroom' | 'herb' | 'honey' | 'pepper' | 'iceberry';
+export type PickupType = 'apple' | 'meat' | 'seed' | 'rupee' | 'weapon' | 'mushroom' | 'herb' | 'honey' | 'pepper' | 'iceberry' | 'bow' | 'arrow';
 export interface PickupInfo {
   type: PickupType;
   mesh: THREE.Object3D;
@@ -376,6 +376,8 @@ export class World {
               'お前さんにこの“パラセール”を貸してやろう。崖から飛び降りて、空中でもう一度スペースキーを押してごらん。風をつかんで滑空できるよ。',
               '地上に降りたら、遠くにそびえる「観測塔」を目指すといい。てっぺんまで登って起動すれば、周りの地図がぱあっと開ける。',
               '森には光る綿毛、遺跡には祠、野営地には荒くれコボルド……世界は広い。腹が減ったら R キーでごはんを食べるんだよ。',
+              '隣の屋台では買い物も売ることもできるよ。弓と矢もある。Tキー長押しで構えて、射るんだ。',
+              '馬が欲しいかい？ 台地の西の広場に大人しい馬がいる。乗ったら Xキーで笛を吹けば、どこからでも寄ってくるよ。野生馬は、しゃがんでそっと近づくのがコツさ。',
               'さあ、行っておいで。空はいつだって、お前さんの味方さ。',
             ],
           };
@@ -384,9 +386,20 @@ export class World {
           gs.dialogue = {
             name: '地図売りのミナ',
             idx: 0,
-            lines: [
-              talked % 2 ? '崖を登るときは、スタミナ（丸いゲージ）に気をつけるんだよ。雨の日は滑るから無理は禁物さ。' : '塔は２つ、祠は４つ。全部まわったら、きっとこの世界の見え方が変わるよ。',
-            ],
+            lines: gs.flags.bossDown
+              ? [
+                  '荒神を倒したのかい。世界の色が戻ってきたね。',
+                  'でも旅はまだ続くよ。灼砂の荒野は昼が灼けるし、雪の山は凍える。装備と料理で備えて、第二章を歩くんだ。',
+                  '馬の笛（X）は使いこなしてるかい？ 遠くの馬も寄ってくる、旅人の頼れる友だよ。',
+                ]
+              : gs.towers >= 2 && gs.shrines >= 4
+                ? [
+                    '塔と祠の光が揃ったね。北の祭壇で星喰いの荒神が目を覚ましている頃だよ。',
+                    '決戦の前に、店で装備を整えていくといい。爆弾（B）と時間停止（V）も忘れずに。',
+                  ]
+                : talked % 2
+                  ? ['崖を登るときは、スタミナ（丸いゲージ）に気をつけるんだよ。雨の日は滑るから無理は禁物さ。弓兵のコボルドは矢と弓を落とすことがあるよ。']
+                  : ['塔は２つ、祠は４つ。全部まわったら、きっとこの世界の見え方が変わるよ。山が高いほど寒くなるから、防寒具も忘れずにね。'], 
           };
         }
         this.onTalk();
@@ -638,16 +651,23 @@ export class World {
       case 'iceberry':
         mesh = M.createIceberry();
         break;
+      case 'bow':
+        mesh = M.createBow();
+        mesh.rotation.z = 0.5;
+        break;
+      case 'arrow':
+        mesh = M.createArrowPickup();
+        break;
       default:
         mesh = M.createRupee(amount >= 20 ? '#d13f3f' : amount >= 5 ? '#3f7bd1' : '#3fd16b');
     }
     const baseY = (y ?? heightAt(x, z)) + 0.05;
     mesh.position.set(x, baseY, z);
     this.scene.add(mesh);
-    const info: PickupInfo = { type, mesh, baseY, phase: Math.random() * 6, taken: false, amount, auto: type === 'rupee' };
+    const info: PickupInfo = { type, mesh, baseY, phase: Math.random() * 6, taken: false, amount, auto: type === 'rupee' || type === 'arrow' };
     this.pickups.push(info);
     if (!info.auto) {
-      const names = { apple: 'リンゴ', meat: '肉', seed: '光る綿毛', rupee: 'ルピー', weapon: '武器', mushroom: 'きのこ', herb: '活力草', honey: 'はちみつ', pepper: '太陽唐辛子', iceberry: '氷結の実' };
+      const names = { apple: 'リンゴ', meat: '肉', seed: '光る綿毛', rupee: 'ルピー', weapon: '武器', mushroom: 'きのこ', herb: '活力草', honey: 'はちみつ', pepper: '太陽唐辛子', iceberry: '氷結の実', bow: '弓', arrow: '矢' };
       this.addInteractable(
         new THREE.Vector3(x, baseY + 0.3, z),
         2.3,
@@ -688,6 +708,16 @@ export class World {
       case 'rupee':
         gs.rupees += p.amount;
         audio.play('rupee');
+        break;
+      case 'arrow':
+        gs.arrows += Math.max(1, p.amount);
+        audio.play('pickup');
+        break;
+      case 'bow':
+        gs.hasBow = true;
+        gs.flags.hasBow = true;
+        gs.toast('弓を手に入れた！ Tキー長押しで構え、離す前にクリックで射る', 'item', 7);
+        audio.play('pickup');
         break;
       case 'weapon':
         audio.play('pickup');

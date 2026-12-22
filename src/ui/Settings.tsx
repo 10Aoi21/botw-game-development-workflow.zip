@@ -76,13 +76,16 @@ export function SettingsPanel({ h, game }: { h: HudState; game: Game | null }) {
           </Row>
           <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-[12px] leading-relaxed text-white/70">
             <div className="mb-1 font-bold text-white/90">🎮 ゲームパッド対応</div>
-            左スティック：移動（押し込みでダッシュ）／ 右スティック：カメラ ／ A：ジャンプ・パラセール ／ X：攻撃 ／ Y：調べる ／ B：ガード（長押し）／ LB：時間停止 ／ RB：爆弾 ／ Back：持ち物 ／ Start：ポーズ
+            左スティック：移動（押し込みでダッシュ）／ 右スティック：カメラ ／ A：ジャンプ・パラセール ／ X：攻撃 ／ Y：調べる ／ B：ガード（長押し）／ LT：弓を構え（押しながらXで射る）／ LB：時間停止 ／ RB：爆弾 ／ Back：持ち物 ／ Start：ポーズ
             <div className="mt-1 text-white/50">{h.runes.padConnected ? '🎮 パッド接続中です' : 'パッドを接続すると自動で有効になります（接続アイコンが右下に出ます）'}</div>
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-[12px] leading-relaxed text-white/70">
             <div className="mb-1 font-bold text-white/90">遊び方のコツ</div>
             ・しゃがみ（<Key>C</Key>切替 / <Key>Ctrl</Key>長押し）で敵に気づかれにくく、背後攻撃は3倍。<br />
             ・爆弾（<Key>B</Key>）は敵の集団に。時間停止（<Key>V</Key>）で動きを止めて安全に叩ける。<br />
+            ・弓（<Key>T</Key>長押し）は遠くの敵に。空中で構えると落下が緩やかになり、的を射やすい。<br />
+            ・馬は笛（<Key>X</Key>）で呼べる。野生馬はしゃがみ接近がコツ。騎乗中も攻撃できる。<br />
+            ・スマートフォンでは画面上のタッチボタン（左スティック・右側ドラッグで視点・各ボタン）で遊べる。<br />
             ・標高が高いと凍え、南東の砂漠は昼に灼ける。装備と料理で対策を。<br />
             ・たき火の炎柱＝上昇気流。ジャンプで飛び込み、滑空で大きく移動できる。
           </div>

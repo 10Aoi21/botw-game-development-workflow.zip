@@ -9,6 +9,8 @@ import { heightAt, slopeAt, WATER_LEVEL, HALF } from './terrain';
 import { clamp } from './noise';
 import { WEAPONS, HAND_WEAPON_IDS, type WeaponId, type WeaponDef } from './weapons';
 import { ARMORS, isArmorId } from './armor';
+import type { Horse } from './horse';
+import { arrowSystem } from './enemies';
 
 export interface Target {
   pos: THREE.Vector3;
@@ -18,7 +20,7 @@ export interface Target {
   hurt(dmg: number, from: THREE.Vector3, knock?: number): void;
 }
 
-export type PState = 'ground' | 'air' | 'glide' | 'climb' | 'tower' | 'swim' | 'dead';
+export type PState = 'ground' | 'air' | 'glide' | 'climb' | 'tower' | 'swim' | 'ride' | 'dead';
 
 interface Frame {
   dt: number;
@@ -33,6 +35,7 @@ interface Frame {
   release: boolean;
   attack: boolean;
   guardHeld: boolean;
+  aimHeld: boolean;
 }
 
 const wrap = (a: number) => {
@@ -55,6 +58,10 @@ export class Player {
   crouching = false;
   /** 上昇気流の中にいるか（HUD表示用） */
   inUpdraft = false;
+  /** 騎乗中の馬 */
+  horse: Horse | null = null;
+  /** 弓を構えているか */
+  aiming = false;
   attackT = 0;
   invuln = 0;
   shake = 0;
@@ -133,6 +140,8 @@ export class Player {
     this.guarding = false;
     this.crouching = false;
     this.crouchToggle = false;
+    this.horse = null;
+    this.aiming = false;
     this.deadT = 0;
     this.invuln = 2;
     this.gs.hp = this.gs.maxHp;
@@ -196,6 +205,7 @@ export class Player {
     }
     this.damageRaw(this.gs.mitigate(dmg));
     this.invuln = 1.0;
+    if (this.state === 'ride') return true;
     this.blink = 1.0;
     if ((this.state as PState) === 'dead') return true;
     this.attackT = 0;
@@ -353,8 +363,8 @@ export class Player {
     this.comboTimer -= dt;
 
     const lock = !!gs.dialogue || this.state === 'dead';
-    let ix = lock ? 0 : (inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + (inp.padX ?? 0);
-    let iy = lock ? 0 : (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) - (inp.padY ?? 0);
+    let ix = lock ? 0 : (inp.down('KeyD') ? 1 : 0) - (inp.down('KeyA') ? 1 : 0) + (inp.padX ?? 0) + (inp.touchX ?? 0);
+    let iy = lock ? 0 : (inp.down('KeyW') ? 1 : 0) - (inp.down('KeyS') ? 1 : 0) - (inp.padY ?? 0) - (inp.touchY ?? 0);
     ix = clamp(ix, -1, 1);
     iy = clamp(iy, -1, 1);
     // しゃがみ：Cキーで切替（地上のみ）／Ctrl長押し
@@ -386,6 +396,7 @@ export class Player {
       release: !lock && inp.edge('KeyC'),
       attack: !lock && (inp.clicked(0) || inp.edge('KeyJ')),
       guardHeld: !lock && (inp.btn(2) || inp.down('KeyF')),
+      aimHeld: !lock && inp.down('KeyT'),
     };
 
     if (!lock && inp.edge('KeyR')) this.eat();
@@ -416,6 +427,9 @@ export class Player {
       case 'swim':
         this.updateSwim(f);
         break;
+      case 'ride':
+        this.updateRide(f);
+        break;
       case 'dead':
         this.deadT += dt;
         if (this.deadT > 4) this.respawn();
@@ -429,12 +443,12 @@ export class Player {
     this.pos.z = clamp(this.pos.z, -HALF + 6, HALF - 6);
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     this.animate(dt, f);
-    const fy = this.state === 'swim' ? 1.3 : this.state === 'dead' ? 0.6 : 1.5;
+    const fy = this.state === 'swim' ? 1.3 : this.state === 'ride' ? 2.1 : this.state === 'dead' ? 0.6 : 1.5;
     this.focus.set(this.pos.x, this.pos.y + fy, this.pos.z);
   }
 
   private regen(dt: number) {
-    if (this.state === 'climb' || this.state === 'tower' || this.state === 'swim' || this.state === 'dead') return;
+    if (this.state === 'climb' || this.state === 'tower' || this.state === 'swim' || this.state === 'ride' || this.state === 'dead') return;
     if (this.staminaDelay > 0) {
       this.staminaDelay -= dt;
       return;
@@ -457,7 +471,7 @@ export class Player {
     this.inUpdraft = this.world.updraftAt(this.pos) > 0;
     const spb = this.gs.buffs.speed;
     const runMul = this.weapon.run * (spb ? 1 + 0.07 * spb.level : 1);
-    let speed = this.guarding ? 2.2 : this.crouching ? 2.2 : this.attackT > 0 ? 1.6 : 4.6 * runMul;
+    let speed = this.guarding || this.aiming ? 2.2 : this.crouching ? 2.2 : this.attackT > 0 ? 1.6 : 4.6 * runMul;
     if (f.sprint && this.crouching) this.crouchToggle = false;
     if (!this.crouching && f.sprint && f.hasInput && !this.exhausted && !this.guarding && this.attackT <= 0 && this.stamina > 0) {
       speed = 8.8 * runMul;
@@ -536,7 +550,8 @@ export class Player {
   private updateAir(f: Frame) {
     const { dt } = f;
     const prevY = this.pos.y;
-    this.vel.y = Math.max(this.vel.y - 24 * dt, -48);
+    const grav = this.aiming ? 7 : 24;
+    this.vel.y = Math.max(this.vel.y - grav * dt, this.aiming ? -7 : -48);
     const liftA = this.world.updraftAt(this.pos);
     this.inUpdraft = liftA > 0;
     if (liftA > 0) this.vel.y = Math.max(this.vel.y, 10.5);
@@ -577,9 +592,9 @@ export class Player {
       return;
     }
     if (f.hasInput) this.yaw += clamp(wrap(Math.atan2(f.dirX, f.dirZ) - this.yaw), -2.6 * dt, 2.6 * dt);
-    const dive = f.sprint;
+    const dive = f.sprint && !this.aiming;
     const sp = dive ? 15 : 10.5;
-    const sink = dive ? -7.5 : -2.4;
+    const sink = this.aiming ? -0.7 : dive ? -7.5 : -2.4;
     const kx = 1 - Math.exp(-3 * dt);
     this.vel.x += (Math.sin(this.yaw) * sp - this.vel.x) * kx;
     this.vel.z += (Math.cos(this.yaw) * sp - this.vel.z) * kx;
@@ -861,10 +876,112 @@ export class Player {
     }
   }
 
+  // ───────────── 騎乗 ─────────────
+  mountHorse(h: Horse) {
+    this.horse = h;
+    h.mount();
+    this.state = 'ride';
+    this.vel.set(0, 0, 0);
+    this.crouchToggle = false;
+    this.crouching = false;
+    this.rig.glider.visible = false;
+    this.yaw = h.yaw;
+    this.gs.flags.rodeHorse = true;
+  }
+
+  dismountHorse() {
+    const h = this.horse;
+    if (!h) return;
+    h.dismount();
+    const rx = Math.cos(h.yaw);
+    const rz = -Math.sin(h.yaw);
+    this.pos.set(h.pos.x + rx * 1.7, 0, h.pos.z + rz * 1.7);
+    this.pos.y = this.world.groundY(this.pos.x, this.pos.z, h.pos.y + 2);
+    this.vel.set(0, 0, 0);
+    this.yaw = h.yaw;
+    this.horse = null;
+    this.state = 'ground';
+    this.invuln = Math.max(this.invuln, 0.5);
+  }
+
+  private updateRide(f: Frame) {
+    const h = this.horse;
+    if (!h) {
+      this.state = 'ground';
+      return;
+    }
+    const { dt } = f;
+    this.inUpdraft = f.aimHeld ? this.inUpdraft : this.world.updraftAt(this.pos) > 0;
+    // ジャンプ物理
+    if (h.jumpY > 0 || h.jumpVel > 0) {
+      h.jumpY += h.jumpVel * dt;
+      h.jumpVel -= 22 * dt;
+      if (h.jumpY <= 0) {
+        h.jumpY = 0;
+        h.jumpVel = 0;
+        audio.play('land');
+        this.fx.burst(new THREE.Vector3(h.pos.x, h.pos.y + 0.1, h.pos.z), 8, 0xcbb98a, 1.6, 0.14, 0.4);
+      }
+    }
+    if (f.jumpPressed && h.jumpY <= 0) {
+      h.jumpVel = 9.5;
+      h.jumpY = 0.05;
+      audio.play('jump');
+    }
+    // 旋回（速いほど曲がりにくい）
+    const curSpeed = Math.hypot(h.vel.x, h.vel.z);
+    if (f.hasInput) {
+      const target = Math.atan2(f.dirX, f.dirZ);
+      const rate = Math.max(0.85, 2.4 - curSpeed * 0.11);
+      h.yaw += clamp(wrap(target - h.yaw), -rate * dt, rate * dt);
+    }
+    // 速度：ダッシュでギャロップ（馬スタミナ消費）
+    let want = 0;
+    if (f.hasInput) {
+      want = f.sprint && !h.exhausted ? 13.2 : h.exhausted ? 5.5 : 7.2;
+    }
+    if (f.sprint && f.hasInput && !h.exhausted) {
+      h.stamina = Math.max(0, h.stamina - 13 * dt);
+      if (h.stamina <= 0) {
+        h.exhausted = true;
+        this.gs.toast('馬が疲れた！ しばらく歩かせて回復させよう', 'warn');
+      }
+    } else {
+      h.stamina = Math.min(h.maxStamina, h.stamina + (curSpeed < 2 ? 10 : 4) * dt);
+      if (h.exhausted && h.stamina > 45) h.exhausted = false;
+    }
+    this.stamina = h.stamina;
+    this.maxStamina = 100;
+    this.exhausted = h.exhausted;
+    const tx = Math.sin(h.yaw) * want;
+    const tz = Math.cos(h.yaw) * want;
+    const k = 1 - Math.exp(-(want > curSpeed ? 1.6 : 3.2) * dt);
+    h.vel.x += (tx - h.vel.x) * k;
+    h.vel.z += (tz - h.vel.z) * k;
+    const moved = h.stepMove(h.vel.x * dt, h.vel.z * dt);
+    if (!moved) {
+      h.vel.x *= 0.25;
+      h.vel.z *= 0.25;
+    }
+    this.pos.set(h.pos.x, h.pos.y + h.jumpY + 1.42, h.pos.z);
+    this.vel.set(h.vel.x, h.jumpVel, h.vel.z);
+    this.yaw = h.yaw;
+    if (f.hasInput && curSpeed > 4) this.phase += dt * curSpeed * 1.5;
+  }
+
   // ───────────── 戦闘 ─────────────
   private combat(f: Frame) {
-    const canAct = this.state === 'ground' || this.state === 'air';
-    this.guarding = this.state === 'ground' && f.guardHeld && this.attackT <= 0;
+    const canAct = this.state === 'ground' || this.state === 'air' || this.state === 'ride';
+    const aimWanted =
+      !!this.gs.hasBow &&
+      f.aimHeld &&
+      (this.state === 'ground' || this.state === 'air' || this.state === 'glide' || this.state === 'ride');
+    this.aiming = aimWanted && this.attackT <= 0;
+    this.guarding = this.state === 'ground' && f.guardHeld && this.attackT <= 0 && !this.aiming;
+    if (this.aiming && f.attack) {
+      this.shootBow();
+      return;
+    }
     if (this.attackT > 0) {
       this.attackT -= f.dt;
       const p = 1 - this.attackT / this.attackDur;
@@ -881,7 +998,7 @@ export class Player {
       if (this.trailT <= 0) this.trails.forEach((m) => (m.visible = false));
     }
     this.trailGroup.position.set(this.pos.x, this.pos.y + 1.15, this.pos.z);
-    if (f.attack && canAct && this.attackT <= 0 && !this.guarding) {
+    if (f.attack && canAct && this.attackT <= 0 && !this.guarding && !aimWanted) {
       this.combo = this.comboTimer > 0 ? (this.combo + 1) % 3 : 0;
       this.attackDur = this.weapon.dur * (this.combo === 2 ? 1.45 : 1);
       this.attackT = this.attackDur;
@@ -909,6 +1026,39 @@ export class Player {
       this.trailT = 0.22;
       (tm.material as THREE.MeshBasicMaterial).opacity = 0.75;
     }
+  }
+
+  private shootBow() {
+    const gs = this.gs;
+    if (gs.arrows <= 0) {
+      this.attackT = 0.45;
+      this.attackDur = 0.45;
+      this.attackHit = true;
+      if (this.comboTimer <= 0) {
+        this.comboTimer = 2;
+        gs.toast('矢がない！ ミナの店で矢を買える', 'warn');
+      }
+      audio.play('block');
+      return;
+    }
+    gs.arrows--;
+    this.attackT = 0.3;
+    this.attackDur = 0.3;
+    this.attackHit = true;
+    this.comboTimer = 0.4;
+    const from = new THREE.Vector3(
+      this.pos.x + Math.sin(this.yaw) * 0.7,
+      this.pos.y + 1.35,
+      this.pos.z + Math.cos(this.yaw) * 0.7
+    );
+    const to = new THREE.Vector3(
+      this.pos.x + Math.sin(this.yaw) * 46,
+      this.pos.y + 1.3,
+      this.pos.z + Math.cos(this.yaw) * 46
+    );
+    arrowSystem.inst?.fire(from, to, 40, 'player', 15);
+    audio.play('swing');
+    this.shake = Math.max(this.shake, 0.08);
   }
 
   private strike() {
@@ -1058,6 +1208,15 @@ export class Player {
         r.root.position.y += this.climbN.y * 0.38 - 0.05;
         r.root.position.z += this.climbN.z * 0.38;
       }
+    } else if (s === 'ride') {
+      const hs = this.horse ? Math.hypot(this.horse.vel.x, this.horse.vel.z) : 0;
+      r.body.position.y = Math.abs(Math.sin(this.phase)) * 0.045 * Math.min(1, hs / 8);
+      r.body.rotation.x = hs > 9 ? 0.16 : 0.06;
+      r.legL.rotation.set(-0.55, 0, 0.5);
+      r.legR.rotation.set(-0.55, 0, -0.5);
+      r.armL.rotation.x = -0.9;
+      r.armL.rotation.z = 0.35;
+      if (this.attackT <= 0) r.armR.rotation.x = -0.35;
     } else if (s === 'swim') {
       const moving = sp > 0.5;
       r.body.rotation.x = moving ? 1.05 : 0.15;

@@ -17,12 +17,13 @@ import { World } from '../src/game/world';
 import { GameState } from '../src/game/state';
 import { Particles, Environment } from '../src/game/fx';
 import { Player } from '../src/game/player';
-import { Enemy } from '../src/game/enemies';
-import { heightAt, slopeAt, PLATEAU, temperatureAt, tempSeverity } from '../src/game/terrain';
+import { Enemy, Arrows, arrowSystem } from '../src/game/enemies';
+import { heightAt, slopeAt, PLATEAU, temperatureAt, tempSeverity, findSpot } from '../src/game/terrain';
 import { ENEMY_STATS } from '../src/game/enemies';
 import { cook } from '../src/game/items';
 import { ARMORS } from '../src/game/armor';
 import { Bomb, bombDamageAt, castStasis } from '../src/game/runes';
+import { Horse } from '../src/game/horse';
 
 class FI {
   keys = new Set<string>();
@@ -302,5 +303,119 @@ inp.keys.clear();
   step(16, 0);
   console.log('  updraft jump y', gy.toFixed(1), '->', player.pos.y.toFixed(1), 'state', player.state, 'inUpdraft', player.inUpdraft);
   if (!(player.pos.y > gy + 2)) throw new Error('updraft launch weak');
+}
+
+// 12. Round6: 馬
+{
+  const spots = [
+    findSpot(-38, 32, { minH: 28, maxH: 48, flat: 2.2, maxR: 70 }),
+    findSpot(185, 20, { minH: 3, maxH: 35, flat: 2.2, maxR: 110 }),
+    findSpot(65, -245, { minH: 4, maxH: 40, flat: 2.5, maxR: 130 }),
+  ];
+  const names = ['白馬ルーメン', '茶馬ダイチ', '野生馬'];
+  const horses = spots.map((sp, i) => new Horse(scene, world, sp.x, sp.z, names[i], i < 2, [1, 0, 2][i]));
+  horses.forEach((h, i) => {
+    const sp = spots[i];
+    console.log('  horse', names[i], h.pos.x.toFixed(0), h.pos.z.toFixed(0), 'h', h.pos.y.toFixed(1), 'spot', sp.x.toFixed(0), sp.z.toFixed(0), 'owned', h.owned);
+    if (!(h.pos.y > -5 && Math.hypot(h.pos.x - sp.x, h.pos.z - sp.z) < 3)) throw new Error('horse spawn ' + names[i]);
+  });
+  const h1 = horses[0];
+  player.respawn();
+  gs.dialogue = null;
+  player.pos.set(h1.pos.x, h1.pos.y + 1.42, h1.pos.z);
+  player.vel.set(0, 0, 0);
+  player.mountHorse(h1);
+  if (player.state !== 'ride' || !player.horse) throw new Error('mount failed');
+  const bx = h1.pos.x, bz = h1.pos.z;
+  inp.keys.add('KeyW');
+  step(40, 0);
+  inp.keys.delete('KeyW');
+  const moved = Math.hypot(h1.pos.x - bx, h1.pos.z - bz);
+  console.log('  ride moved', moved.toFixed(2), 'playerY-horseY', (player.pos.y - h1.pos.y).toFixed(2), 'state', player.state);
+  if (!(moved > 1)) throw new Error('horse did not move under ride');
+  if (!(player.pos.y > h1.pos.y + 1.0)) throw new Error('player not seated');
+  player.dismountHorse();
+  if (player.state !== 'ground') throw new Error('dismount state');
+  const h3 = horses[2];
+  h3.state = 'graze';
+  h3.frighten();
+  if (h3.state !== 'flee') throw new Error('wild horse flee');
+  h3.timer = 0.01;
+  h3.update(0.05, player);
+  console.log('  wild flee->', h3.state);
+  if (h3.state !== 'calm') throw new Error('wild horse calm transition');
+  const sv = h1.saveState();
+  h1.loadState(sv.x + 6, sv.z, 1.1, false);
+  h1.loadState(sv.x, sv.z, sv.yaw, sv.owned);
+  if (Math.abs(h1.pos.x - sv.x) > 0.01 || h1.owned !== sv.owned) throw new Error('horse save roundtrip');
+  console.log('  horse save roundtrip ok');
+}
+// 13. Round6: 弓矢
+{
+  const arrows = new Arrows(scene, fx);
+  arrowSystem.inst = arrows;
+  gs.dialogue = null;
+  player.respawn();
+  gs.hp = gs.maxHp;
+  const gx = 0, gz = 0;
+  const gy = heightAt(gx, gz);
+  player.pos.set(gx, gy, gz);
+  player.yaw = 0; // 前 = +z
+  player.vel.set(0, 0, 0);
+  (player as any).state = 'ground';
+  const dummy = new Enemy(scene, world, gs, fx, gx, gz + 8, 0);
+  dummy.pos.set(gx, heightAt(gx, gz + 8), gz + 8);
+  enemies.push(dummy);
+  gs.hasBow = true;
+  gs.arrows = 5;
+  inp.keys.add('KeyT');
+  inp.pressed.add('KeyJ');
+  step(1, 0);
+  inp.keys.delete('KeyT');
+  const list = (arrows as any).list as any[];
+  console.log('  arrows left', gs.arrows, 'objs', list.length, 'owner', list[list.length - 1]?.owner);
+  if (gs.arrows !== 4) throw new Error('bow shot did not consume arrow');
+  if (!list.length || list[list.length - 1].owner !== 'player') throw new Error('player arrow not spawned');
+  const hpBefore = dummy.hp;
+  for (let k = 0; k < 30; k++) arrows.update(0.05, player, enemies);
+  console.log('  dummy hp', hpBefore, '->', dummy.hp);
+  if (!(dummy.hp < hpBefore)) throw new Error('arrow did not hit enemy');
+  step(20, 0); // attackT を流す
+  player.pos.set(gx, heightAt(gx, gz) + 12, gz);
+  player.vel.set(0, 0, 0);
+  (player as any).state = 'air';
+  inp.keys.add('KeyT');
+  const y0 = player.pos.y;
+  step(30, 0);
+  const dy = y0 - player.pos.y;
+  console.log('  air aim dy', dy.toFixed(2), 'aiming', player.aiming, 'state', player.state);
+  inp.keys.delete('KeyT');
+  if (!(dy >= 0 && dy < 2.2)) throw new Error('air aim slow-fall weak');
+  gs.arrows = 0;
+  inp.keys.add('KeyT');
+  inp.pressed.add('KeyJ');
+  step(1, 0);
+  inp.keys.delete('KeyT');
+  if (gs.arrows !== 0) throw new Error('no-arrow shot consumed');
+  gs.arrows = 10;
+  console.log('  bow ok (no-arrow guard)');
+}
+// 14. Round6: 矢・弓ピックアップ
+{
+  player.respawn();
+  gs.dialogue = null;
+  const px = player.pos.x, pz = player.pos.z;
+  const a0 = gs.arrows;
+  world.spawnPickup('arrow', px + 0.5, pz, 4);
+  step(30, 0);
+  console.log('  arrows collect', a0, '->', gs.arrows);
+  if (gs.arrows !== a0 + 4) throw new Error('arrow pickup collect');
+  gs.hasBow = false;
+  world.spawnPickup('bow', px + 0.5, pz);
+  const bowInfo = world.pickups.find((pk) => pk.type === 'bow' && !pk.taken);
+  if (!bowInfo) throw new Error('bow pickup missing');
+  world.collect(bowInfo);
+  if (!gs.hasBow) throw new Error('bow pickup collect');
+  console.log('  bow collect ok, hasBow', gs.hasBow);
 }
 console.log('OK 完了 ms:', Date.now() - t0);

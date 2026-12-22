@@ -8,6 +8,103 @@ import { Shop } from './ui/Shop';
 import { SettingsPanel } from './ui/Settings';
 import { Controls } from './ui/common';
 
+/** タッチ操作（左スティック＋右側ドラッグ視点＋ボタン群）。タッチ端末でのみ表示 */
+function TouchControls({ game }: { game: Game | null }) {
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const stickRef = useRef<HTMLDivElement>(null);
+  const joyId = useRef<number | null>(null);
+  const lookId = useRef<number | null>(null);
+  const lastLook = useRef({ x: 0, y: 0 });
+
+  const joyMove = (clientX: number, clientY: number) => {
+    const el = stickRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    let dx = clientX - (r.left + r.width / 2);
+    let dy = clientY - (r.top + r.height / 2);
+    const len = Math.hypot(dx, dy);
+    const max = r.width / 2 - 6;
+    if (len > max) {
+      dx = (dx / len) * max;
+      dy = (dy / len) * max;
+    }
+    setKnob({ x: dx, y: dy });
+    game?.setTouchMove(dx / max, dy / max);
+  };
+  const joyEnd = () => {
+    joyId.current = null;
+    setKnob({ x: 0, y: 0 });
+    game?.setTouchMove(0, 0);
+  };
+  const btnCls =
+    'pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full border border-white/50 bg-slate-950/55 text-[12px] font-bold text-white backdrop-blur active:bg-amber-300/70 active:text-slate-900 touch-none select-none';
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[15]">
+      {/* 左スティック */}
+      <div
+        ref={stickRef}
+        className="pointer-events-auto absolute bottom-24 left-5 h-[124px] w-[124px] touch-none rounded-full border border-white/40 bg-slate-950/40 backdrop-blur-sm"
+        onPointerDown={(e) => {
+          joyId.current = e.pointerId;
+          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+          joyMove(e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => joyId.current === e.pointerId && joyMove(e.clientX, e.clientY)}
+        onPointerUp={joyEnd}
+        onPointerCancel={joyEnd}
+      >
+        <div
+          className="absolute left-1/2 top-1/2 h-14 w-14 rounded-full border border-white/60 bg-white/25"
+          style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
+        />
+      </div>
+      {/* 右側ドラッグで視点 */}
+      <div
+        className="pointer-events-auto absolute bottom-0 right-0 top-0 w-[45%] touch-none"
+        onPointerDown={(e) => {
+          lookId.current = e.pointerId;
+          lastLook.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          if (lookId.current !== e.pointerId) return;
+          game?.touchLook((e.clientX - lastLook.current.x) * 2.2, (e.clientY - lastLook.current.y) * 2.2);
+          lastLook.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={() => (lookId.current = null)}
+        onPointerCancel={() => (lookId.current = null)}
+      />
+      {/* ボタン群 */}
+      <div className="absolute bottom-28 right-4 flex w-[132px] flex-wrap justify-end gap-2">
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyJ'); }}>攻撃</button>
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('Space'); }}>跳ぶ</button>
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyE'); }}>調べる</button>
+        <button
+          className={btnCls + ' border-amber-200/70'}
+          onPointerDown={(e) => { e.preventDefault(); game?.touchKey('KeyT', true); }}
+          onPointerUp={() => game?.touchKey('KeyT', false)}
+          onPointerLeave={() => game?.touchKey('KeyT', false)}
+          onPointerCancel={() => game?.touchKey('KeyT', false)}
+        >
+          弓構え
+        </button>
+        <button
+          className={btnCls}
+          onPointerDown={(e) => { e.preventDefault(); game?.touchKey('KeyF', true); }}
+          onPointerUp={() => game?.touchKey('KeyF', false)}
+          onPointerLeave={() => game?.touchKey('KeyF', false)}
+          onPointerCancel={() => game?.touchKey('KeyF', false)}
+        >
+          ガード
+        </button>
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyB'); }}>爆弾</button>
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyV'); }}>時間停止</button>
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyX'); }}>笛</button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -99,7 +196,7 @@ export default function App() {
       {h && !h.started && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-between bg-gradient-to-b from-black/60 via-transparent to-black/75 px-6 py-10">
           <div className="mt-6 text-center">
-            <div className="text-[11px] tracking-[0.6em] text-amber-200/85">OPEN WORLD ADVENTURE — PROTOTYPE v0.5</div>
+            <div className="text-[11px] tracking-[0.6em] text-amber-200/85">OPEN WORLD ADVENTURE — PROTOTYPE v0.6</div>
             <h1 className="title-font mt-3 text-5xl font-light tracking-[0.35em] text-white drop-shadow-[0_2px_16px_rgba(0,0,0,0.75)] sm:text-7xl">WILD HORIZON</h1>
             <div className="mt-2 text-lg tracking-[0.5em] text-white/85">ワイルド・ホライズン</div>
           </div>
@@ -132,6 +229,7 @@ export default function App() {
         </div>
       )}
 
+      {h && h.started && !h.paused && !h.menu && typeof window !== 'undefined' && (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) && <TouchControls game={game} />}
       {h && h.started && <Hud h={h} help={help} />}
       {h && h.menu === 'inv' && <Inventory h={h} game={game} />}
       {h && h.menu === 'shop' && <Shop h={h} game={game} />}
