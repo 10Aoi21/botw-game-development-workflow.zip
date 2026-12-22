@@ -18,11 +18,12 @@ import { GameState } from '../src/game/state';
 import { Particles, Environment } from '../src/game/fx';
 import { Player } from '../src/game/player';
 import { Enemy, Arrows, arrowSystem } from '../src/game/enemies';
-import { heightAt, slopeAt, PLATEAU, temperatureAt, tempSeverity, findSpot } from '../src/game/terrain';
+import { heightAt, slopeAt, PLATEAU, temperatureAt, tempSeverity, findSpot, LAKES } from '../src/game/terrain';
 import { ENEMY_STATS } from '../src/game/enemies';
 import { cook } from '../src/game/items';
 import { ARMORS } from '../src/game/armor';
-import { Bomb, bombDamageAt, castStasis } from '../src/game/runes';
+import { Bomb, bombDamageAt, castStasis, findIceSpot, spawnIcePillar, meltIcePillar, ICE_TOP } from '../src/game/runes';
+import { fireField } from '../src/game/fire';
 import { Horse } from '../src/game/horse';
 
 class FI {
@@ -68,6 +69,8 @@ function step(n: number, camYaw: number, log = false) {
     time += DT;
     player.update(DT, inp as any, camYaw);
     enemies.forEach((e) => e.update(DT, player, time, enemies));
+    // game.ts と同じ経路で火の化学反応を回す
+    fireField.update(DT, fx, player.pos.x, player.pos.z, player, enemies);
     world.update(DT, time, player.pos, 0.3);
     env.update(DT, new THREE.PerspectiveCamera(), player.pos);
     fx.update(DT);
@@ -418,4 +421,138 @@ inp.keys.clear();
   if (!gs.hasBow) throw new Error('bow pickup collect');
   console.log('  bow collect ok, hasBow', gs.hasBow);
 }
+// 15. Round7: 火の化学反応（延焼・火傷・雨で消火・焦げ）
+{
+  player.respawn();
+  gs.dialogue = null;
+  fireField.clear();
+  fireField.weather = 0;
+  // 草の生える平地を探す
+  let spot: [number, number] | null = null;
+  for (let r = 0; r < 60 && !spot; r++) {
+    const a = r * 0.61;
+    const x = Math.cos(a) * (15 + r * 4);
+    const z = Math.sin(a) * (15 + r * 4);
+    const h = heightAt(x, z);
+    if (h > 2.5 && h < 55 && slopeAt(x, z).ny > 0.9) spot = [x, z];
+  }
+  if (!spot) throw new Error('fire test: no grass spot');
+  fireField.ignite(spot[0], spot[1], 4);
+  if (!(fireField.burningAt(spot[0], spot[1]) > 0)) throw new Error('fire test: ignite failed');
+  // 10秒延焼するか
+  for (let i = 0; i < 600; i++) step(1, fwdX);
+  const cells = fireField.burningCount();
+  console.log('[15] fire cells after 10s', cells, 'scorch', fireField.scorchAt(spot[0], spot[1]).toFixed(2));
+  if (cells < 2) throw new Error('fire test: did not spread');
+  // 火の中にいるとダメージを受ける
+  player.respawn();
+  player.pos.set(spot[0], heightAt(spot[0], spot[1]), spot[1]);
+  player.vel.set(0, 0, 0);
+  (player as any).state = 'ground';
+  const hp0 = gs.hp;
+  for (let i = 0; i < 150; i++) step(1, fwdX);
+  console.log('  in-fire hp', hp0, '->', gs.hp, 'burning', fireField.burningAt(player.pos.x, player.pos.z).toFixed(2));
+  if (!(gs.hp < hp0)) throw new Error('fire test: no burn damage');
+  // 雨なら消火する
+  fireField.weather = 1;
+  for (let i = 0; i < 600; i++) step(1, fwdX);
+  console.log('  after rain burning cells', fireField.burningCount());
+  if (fireField.burningCount() !== 0) throw new Error('fire test: rain did not extinguish');
+  if (!(fireField.scorchAt(spot[0], spot[1]) > 0)) throw new Error('fire test: no scorch left');
+  fireField.clear();
+  fireField.weather = 0;
+  player.respawn();
+  gs.dialogue = null;
+  console.log('  fire ok');
+}
+
+// 16. Round7: パリィと見切り回避
+{
+  player.respawn();
+  gs.dialogue = null;
+  const dummy = new Enemy(scene, world, gs, fx, player.pos.x + 2, player.pos.z, 0);
+  dummy.pos.set(player.pos.x + 2, heightAt(player.pos.x + 2, player.pos.z), player.pos.z);
+  enemies.push(dummy);
+  player.yaw = Math.PI / 2; // 前 = +x（dummyの方向）
+  // (a) ガード開始直撃でパリィ：ノーダメージ＋パリィ判定
+  player.invuln = 0;
+  inp.keys.add('KeyF');
+  step(1, 0); // guardT ≈ 0.016
+  const hpA = gs.hp;
+  const landedA = player.hurt(6, dummy.pos);
+  console.log('[16] parry landed', landedA, 'lastGuard', player.lastGuard, 'hp', hpA, '->', gs.hp);
+  if (landedA !== false || player.lastGuard !== 'parry') throw new Error('parry did not trigger');
+  if (gs.hp !== hpA) throw new Error('parry took damage');
+  // (b) 敵の攻撃が来る直前に新しくガード → パリィで長く怯む
+  inp.keys.delete('KeyF');
+  step(35, 0); // 無敵時間とガード状態をリセット
+  player.invuln = 0;
+  dummy.state = 'windup';
+  dummy.timer = 0.05;
+  (dummy as any).didHit = false;
+  (dummy as any).comboLeft = 0;
+  inp.keys.add('KeyF'); // 直撃の直前にガード開始（パリィのタイミング）
+  step(30, 0); // strike → resolveStrike（パリィ成立）
+  console.log('  after enemy strike: dummy', dummy.state, 'timer', (dummy as any).timer, 'hp', gs.hp);
+  if (dummy.state !== 'stagger' || (dummy as any).timer < 1.5) throw new Error('parry did not stagger long');
+  if (!(gs.hp <= hpA)) throw new Error('parry via resolveStrike took damage');
+  inp.keys.delete('KeyF');
+  enemies.splice(enemies.indexOf(dummy), 1); // これ以降は敵を動かさない
+  step(120, 0); // 無敵時間の回復
+  player.invuln = 0;
+  // (c) 見切り回避：直撃直前のジャンプでノーダメージ＋連撃発動
+  inp.pressed.add('Space');
+  step(1, 0);
+  player.invuln = 0;
+  const hpC = gs.hp;
+  const landedC = player.hurt(8, dummy.pos);
+  console.log('  dodge landed', landedC, 'lastGuard', player.lastGuard, 'flowT', player.flowT.toFixed(2), 'hp', gs.hp);
+  if (landedC !== false || player.lastGuard !== 'dodge') throw new Error('perfect dodge did not trigger');
+  if (gs.hp !== hpC) throw new Error('perfect dodge took damage');
+  if (!(player.flowT > 1.5)) throw new Error('flow window missing');
+  step(200, 0); // flowTが切れるまで
+  if (player.flowT > 0) throw new Error('flow did not expire');
+  player.respawn();
+  gs.dialogue = null;
+  console.log('  parry/dodge ok');
+}
+
+// 17. Round7: 氷柱ルーン（水面に足場）
+{
+  player.respawn();
+  gs.dialogue = null;
+  const L = LAKES[0];
+  // 岸（水位のすぐ手前）まで歩いて湖心を向く
+  let shoreX = L.x - L.r;
+  const shoreZ = L.z;
+  while (shoreX < L.x && heightAt(shoreX + 1, shoreZ) > 0.15) shoreX += 1;
+  player.pos.set(shoreX, heightAt(shoreX, shoreZ), shoreZ);
+  player.vel.set(0, 0, 0);
+  (player as any).state = 'ground';
+  player.yaw = Math.atan2(L.x - shoreX, L.z - shoreZ); // 前 = 湖の方角
+  const before = world.platforms.length;
+  const spot = findIceSpot(player.pos, player.yaw, []);
+  console.log('[17] ice spot', spot?.toArray().map((v) => v.toFixed(1)), 'platforms', before, '->', before + 1);
+  if (!spot) throw new Error('ice test: no water ahead');
+  const pillar = spawnIcePillar(scene, world, spot);
+  if (world.platforms.length !== before + 1) throw new Error('ice test: platform not added');
+  const gy = world.groundY(spot.x, spot.z, 0.5);
+  console.log('  groundY on pillar', gy, '(expect', ICE_TOP, ')');
+  if (Math.abs(gy - ICE_TOP) > 0.01) throw new Error('ice test: platform groundY wrong');
+  // 当たり判定で押し出されるか
+  const probe = { x: spot.x, z: spot.z };
+  world.colliders.resolve(probe, 0.4, -1);
+  const pushed = Math.hypot(probe.x - spot.x, probe.z - spot.z);
+  console.log('  collider push', pushed.toFixed(2));
+  if (pushed < 0.5) throw new Error('ice test: collider missing');
+  // 水から這い上がれる（platformAt）
+  const pf = world.platformAt(spot.x, spot.z);
+  if (!pf || pf.y !== ICE_TOP) throw new Error('ice test: platformAt failed');
+  // 融かすと足場が消える
+  meltIcePillar(scene, world, pillar);
+  if (world.platforms.length !== before) throw new Error('ice test: platform not removed');
+  if (world.groundY(spot.x, spot.z, -1) >= ICE_TOP - 0.5) throw new Error('ice test: groundY still platform');
+  console.log('  ice ok');
+}
+
 console.log('OK 完了 ms:', Date.now() - t0);

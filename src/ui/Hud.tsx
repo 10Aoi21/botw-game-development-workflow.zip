@@ -37,6 +37,9 @@ export function Hud({ h, help }: { h: HudState; help: boolean }) {
           {h.inUpdraft && (
             <span className="animate-pulse rounded-full bg-sky-400/85 px-2.5 py-0.5 text-[11px] font-bold text-white shadow">🌀 上昇気流</span>
           )}
+          {h.flow > 0 && (
+            <span className="animate-pulse rounded-full bg-cyan-300/95 px-2.5 py-0.5 text-[11px] font-black text-slate-900 shadow">⚡ 見切り連撃中！</span>
+          )}
           {h.hasBow && (
             <span className="glass-soft rounded-full px-2.5 py-0.5 text-[11px] font-bold text-amber-100" title="矢の残り（T長押しで構え、クリックで射る）">🏹 ×{h.arrows}</span>
           )}
@@ -197,6 +200,11 @@ export function Hud({ h, help }: { h: HudState; help: boolean }) {
             <div className={'glass-soft flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-bold ' + (h.runes.stasisReady >= 1 ? 'text-cyan-200' : 'opacity-55')}>
               <span>⏱</span><span>時間停止</span><Key>V</Key>
               <span className="h-[5px] w-12 overflow-hidden rounded-full bg-white/20"><span className="block h-full bg-cyan-300" style={{ width: `${h.runes.stasisReady * 100}%` }} /></span>
+            </div>
+            <div className={'glass-soft flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-bold ' + (h.runes.iceReady >= 1 ? 'text-indigo-200' : 'opacity-55')}>
+              <span>🧊</span><span>氷柱</span><Key>K</Key>
+              <span className="h-[5px] w-12 overflow-hidden rounded-full bg-white/20"><span className="block h-full bg-indigo-300" style={{ width: `${h.runes.iceReady * 100}%` }} /></span>
+              {h.runes.iceCount > 0 && <span className="text-white/70">×{h.runes.iceCount}</span>}
             </div>
           </div>
         )}

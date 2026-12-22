@@ -712,6 +712,19 @@ export class Enemy implements Target {
     if (!hit) return;
     const landed = player.hurt(st.dmg, this.pos);
     if (!landed) {
+      if (player.lastGuard === 'dodge') return; // 見切り：かわしただけ（怯ませない）
+      if (player.lastGuard === 'parry') {
+        // パリィ成功 → 大きく怯んでカウンターのチャンス
+        this.state = 'stagger';
+        this.timer = 2.0;
+        this.comboLeft = 0;
+        this.committed = false;
+        const px = (this.pos.x - player.pos.x) / (d || 1);
+        const pz = (this.pos.z - player.pos.z) / (d || 1);
+        this.knock.set(px * 6, 0, pz * 6);
+        this.gs.toast(`${this.name}が大きくひるんだ！`, 'good');
+        return;
+      }
       // ガードされた → 怯む（反撃のチャンス）
       this.state = 'stagger';
       this.timer = this.kind === 'brute' ? 0.55 : 0.8;

@@ -99,6 +99,7 @@ function TouchControls({ game }: { game: Game | null }) {
         </button>
         <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyB'); }}>爆弾</button>
         <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyV'); }}>時間停止</button>
+        <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyK'); }}>氷柱</button>
         <button className={btnCls} onPointerDown={(e) => { e.preventDefault(); game?.touchPress('KeyX'); }}>笛</button>
       </div>
     </div>
@@ -196,7 +197,7 @@ export default function App() {
       {h && !h.started && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-between bg-gradient-to-b from-black/60 via-transparent to-black/75 px-6 py-10">
           <div className="mt-6 text-center">
-            <div className="text-[11px] tracking-[0.6em] text-amber-200/85">OPEN WORLD ADVENTURE — PROTOTYPE v0.6</div>
+            <div className="text-[11px] tracking-[0.6em] text-amber-200/85">OPEN WORLD ADVENTURE — PROTOTYPE v0.7</div>
             <h1 className="title-font mt-3 text-5xl font-light tracking-[0.35em] text-white drop-shadow-[0_2px_16px_rgba(0,0,0,0.75)] sm:text-7xl">WILD HORIZON</h1>
             <div className="mt-2 text-lg tracking-[0.5em] text-white/85">ワイルド・ホライズン</div>
           </div>

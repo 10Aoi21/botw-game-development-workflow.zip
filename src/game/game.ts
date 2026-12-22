@@ -18,7 +18,8 @@ import type { Enemy as EnemyT } from './enemies';
 import { ARMORS, ARMOR_IDS, ARMOR_SLOTS, isArmorId, type ArmorSlot } from './armor';
 import { WEAPONS } from './weapons';
 import { loadSettings, saveSettings, type Settings } from './settings';
-import { Bomb, bombDamageAt, castStasis } from './runes';
+import { Bomb, bombDamageAt, castStasis, findIceSpot, spawnIcePillar, meltIcePillar, type IcePillar } from './runes';
+import { fireField } from './fire';
 import { Horse } from './horse';
 
 const FONT = '"Zen Kaku Gothic New","Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif';
@@ -89,6 +90,8 @@ export interface HudState {
   hearts: number;
   stamina: number;
   exhausted: boolean;
+  /** 見切り（連撃）の残り秒 */
+  flow: number;
   rupees: number;
   seeds: number;
   orbs: number;
@@ -152,7 +155,7 @@ export interface HudState {
     slots: { id: ArmorSlot; label: string }[];
   };
   boss: { name: string; ratio: number; phase2: boolean } | null;
-  runes: { bombReady: number; stasisReady: number; bombs: number; padConnected: boolean };
+  runes: { bombReady: number; stasisReady: number; iceReady: number; iceCount: number; bombs: number; padConnected: boolean };
   settings: Settings;
   aiming: boolean;
   arrows: number;
@@ -218,6 +221,8 @@ export class Game {
   private bombs: Bomb[] = [];
   private bombCd = 0;
   private stasisCd = 0;
+  private iceCd = 0;
+  private icePillars: IcePillar[] = [];
   private tempDmgT = 0;
   private tempWarnT = 0;
   private curTemp = 17;
@@ -371,6 +376,7 @@ export class Game {
   // ───────────── 外部操作 ─────────────
   start(load = false) {
     audio.init();
+    fireField.clear(); // 火は一時状態なので再開時に消える
     if (load) this.applySave();
     this.started = true;
     this.paused = false;
@@ -764,12 +770,53 @@ export class Game {
     this.gs.tip('stasis', '凍結中はダメージ1.5倍！背後からの不意打ちも狙える', 7);
   }
 
+  private castIceRune() {
+    if (this.iceCd > 0 || this.player.dead) return;
+    const p = this.player;
+    const spot = findIceSpot(p.pos, p.yaw, this.icePillars);
+    if (!spot) {
+      this.gs.toast('前方に水面がない。湖や川のそばで使おう', 'info');
+      this.iceCd = 0.6;
+      return;
+    }
+    if (this.icePillars.length >= 3) {
+      const old = this.icePillars.shift()!;
+      this.fx.burst(new THREE.Vector3(old.x, 0.8, old.z), 16, 0xbfeaff, 3, 0.2, 0.6, 3, 1);
+      meltIcePillar(this.scene, this.world, old);
+    }
+    const pillar = spawnIcePillar(this.scene, this.world, spot);
+    this.icePillars.push(pillar);
+    this.iceCd = 1.2;
+    audio.play('freeze');
+    this.fx.burst(new THREE.Vector3(spot.x, 1.0, spot.z), 26, 0xbfeaff, 4, 0.2, 0.7, 1, 2);
+    this.gs.tip('ice', '氷柱ルーン！ Kで水面に足場ができる。湖を渡ったり高台に登ったりしよう', 8);
+  }
+
+  private updateIcePillars(dt: number) {
+    this.iceCd = Math.max(0, this.iceCd - dt);
+    const pp = this.player.pos;
+    for (let i = this.icePillars.length - 1; i >= 0; i--) {
+      const ic = this.icePillars[i];
+      const far = Math.hypot(ic.x - pp.x, ic.z - pp.z) > 70;
+      ic.t -= dt * (far ? 4 : 1);
+      if (ic.t < 6) ic.mesh.scale.y = 1 + Math.sin(this.time * 20) * 0.04;
+      if (ic.t <= 0) {
+        this.fx.burst(new THREE.Vector3(ic.x, 0.8, ic.z), 20, 0xbfeaff, 3.5, 0.2, 0.7, 3, 1.5);
+        meltIcePillar(this.scene, this.world, ic);
+        this.icePillars.splice(i, 1);
+        this.gs.toast('氷柱が融けた', 'info');
+      }
+    }
+  }
+
   private updateBombs(dt: number) {
     for (let i = this.bombs.length - 1; i >= 0; i--) {
       const b = this.bombs[i];
       const exploded = b.update(dt, this.fx, this.time);
       if (exploded) {
         const c = b.mesh.position;
+        // 爆発で草原に火がつき、延焼する
+        fireField.ignite(c.x, c.z, 4.2);
         this.player.shake = Math.max(this.player.shake, 0.55);
         for (const e of this.enemies) {
           if (!e.alive) continue;
@@ -1528,11 +1575,13 @@ export class Game {
 
     const p = this.player;
     p.weather = this.env.weather;
+    fireField.weather = this.env.weather;
     this.bombCd = Math.max(0, this.bombCd - dt);
     this.stasisCd = Math.max(0, this.stasisCd - dt);
     if (!this.gs.dialogue && !p.dead) {
       if (inp.edge('KeyB')) this.throwBomb();
       if (inp.edge('KeyV')) this.castStasisRune();
+      if (inp.edge('KeyK')) this.castIceRune();
     }
     p.update(dt, inp, this.camYaw);
     this.updateBombs(dt);
@@ -1542,6 +1591,12 @@ export class Game {
     for (const h of this.horses) h.update(dt, p);
     this.arrows.update(dt, p, this.enemies);
     this.updateTrial(dt);
+    this.updateIcePillars(dt);
+    // 火の化学反応：延焼・炎・火傷DOT（game.ts と smoke.ts が同じ経路で呼ぶ）
+    fireField.update(dt, this.fx, p.pos.x, p.pos.z, p, this.enemies);
+    if (!p.dead && fireField.burningAt(p.pos.x, p.pos.z) > 0) {
+      this.gs.tip('burn', '燃えている草原！ 火の中はダメージを受ける。上昇気流で飛べるけど危険', 7);
+    }
 
     this.world.update(dt, this.time, p.pos, this.env.night);
     this.env.update(dt, this.camera, p.pos);
@@ -2398,6 +2453,7 @@ export class Game {
       hearts: gs.hearts,
       stamina: p.stamina,
       exhausted: p.exhausted,
+      flow: p.flowT,
       rupees: gs.rupees,
       seeds: gs.seeds,
       orbs: gs.orbs,
@@ -2474,7 +2530,14 @@ export class Game {
         slots: ARMOR_SLOTS,
       },
       boss: this.boss && this.boss.alive ? { name: this.boss.name, ratio: Math.max(0, this.boss.hp / this.boss.maxHp), phase2: this.boss.phase2 } : null,
-      runes: { bombReady: clamp(1 - this.bombCd / 1.1, 0, 1), stasisReady: clamp(1 - this.stasisCd / 6, 0, 1), bombs: this.bombs.length, padConnected: this.input.padConnected },
+      runes: {
+        bombReady: clamp(1 - this.bombCd / 1.1, 0, 1),
+        stasisReady: clamp(1 - this.stasisCd / 6, 0, 1),
+        iceReady: clamp(1 - this.iceCd / 1.2, 0, 1),
+        iceCount: this.icePillars.length,
+        bombs: this.bombs.length,
+        padConnected: this.input.padConnected,
+      },
       settings: { ...this.settings },
       aiming: p.aiming,
       arrows: gs.arrows,

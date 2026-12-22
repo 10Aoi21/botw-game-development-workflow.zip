@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { heightAt } from './terrain';
+import { heightAt, WATER_LEVEL } from './terrain';
 import { audio } from './audio';
 import type { Particles } from './fx';
 import type { Enemy } from './enemies';
+import type { Circle, Platform, World } from './world';
 
 /** 星屑爆弾（BotWの手榴弾ルーン風）。投げると数秒で爆発し、敵も自分も吹き飛ぶ */
 export class Bomb {
@@ -98,4 +99,67 @@ export function castStasis(from: THREE.Vector3, yaw: number, enemies: Enemy[], r
     best.freeze(best.kind === 'boss' ? 2.2 : best.kind === 'brute' ? 2.5 : 4);
   }
   return best;
+}
+
+// ───────────── 氷柱ルーン（水面に足場を作る） ─────────────
+
+/** 氷柱の天面の高さ */
+export const ICE_TOP = 1.2;
+
+export interface IcePillar {
+  mesh: THREE.Mesh;
+  x: number;
+  z: number;
+  /** 残り秒 */
+  t: number;
+  platform: Platform;
+  collider: Circle;
+}
+
+/** 前方の水面を偵察して氷柱の設置場所を探す */
+export function findIceSpot(from: THREE.Vector3, yaw: number, taken: { x: number; z: number }[] = []): THREE.Vector3 | null {
+  const sx = Math.sin(yaw);
+  const sz = Math.cos(yaw);
+  for (let t = 2.5; t <= 16; t += 1) {
+    const x = from.x + sx * t;
+    const z = from.z + sz * t;
+    if (heightAt(x, z) >= WATER_LEVEL - 0.25) continue;
+    if (taken.some((p) => Math.hypot(p.x - x, p.z - z) < 2.4)) continue;
+    return new THREE.Vector3(x, 0, z);
+  }
+  return null;
+}
+
+/** 氷柱を生成（足場＋当たり判定を追加） */
+export function spawnIcePillar(scene: THREE.Scene, world: World, spot: THREE.Vector3): IcePillar {
+  const geo = new THREE.CylinderGeometry(0.95, 0.78, 2.7, 10);
+  const mat = new THREE.MeshPhongMaterial({
+    color: '#bfeaff',
+    emissive: '#16455e',
+    shininess: 120,
+    specular: '#ffffff',
+    transparent: true,
+    opacity: 0.93,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(spot.x, -0.15, spot.z);
+  mesh.castShadow = true;
+  scene.add(mesh);
+  const platform: Platform = { x: spot.x, z: spot.z, r: 1.15, y: ICE_TOP };
+  world.platforms.push(platform);
+  const collider: Circle = { x: spot.x, z: spot.z, r: 1.0, y0: -1.5, y1: ICE_TOP, kind: 'rock' };
+  world.colliders.add(collider);
+  return { mesh, x: spot.x, z: spot.z, t: 50, platform, collider };
+}
+
+/** 氷柱を融かす（足場と当たり判定を無効化） */
+export function meltIcePillar(scene: THREE.Scene, world: World, p: IcePillar) {
+  scene.remove(p.mesh);
+  p.mesh.geometry.dispose();
+  (p.mesh.material as THREE.Material).dispose();
+  const i = world.platforms.indexOf(p.platform);
+  if (i >= 0) world.platforms.splice(i, 1);
+  // Collidersに削除はないため天面より上を貫通可能にして無効化
+  p.collider.y1 = -999;
+  p.t = 0;
 }

@@ -70,6 +70,14 @@ export class Player {
   weather = 0;
   focus = new THREE.Vector3();
   enemies: Target[] = [];
+  /** ガード押下からの経過秒（-1 = 非保持）。0.3秒以内のガードでパリィ */
+  guardT = -1;
+  /** ジャンプ押下からの経過秒。直撃直前のジャンプで見切り回避 */
+  jumpT = 99;
+  /** 見切りの残り秒。攻撃が高速・2倍ダメージになる */
+  flowT = 0;
+  /** 直前の被弾結果（パリィ/通常ガード/見切り）。敵AIの反応に使う */
+  lastGuard: 'block' | 'parry' | 'dodge' | null = null;
 
   private staminaDelay = 0;
   private attackDur = 0.42;
@@ -144,6 +152,10 @@ export class Player {
     this.aiming = false;
     this.deadT = 0;
     this.invuln = 2;
+    this.guardT = -1;
+    this.jumpT = 99;
+    this.flowT = 0;
+    this.lastGuard = null;
     this.gs.hp = this.gs.maxHp;
     this.rig.glider.visible = false;
     this.rig.body.rotation.set(0, 0, 0);
@@ -185,15 +197,31 @@ export class Player {
     if (this.gs.hp <= 0) this.die();
   }
 
-  /** 敵からの攻撃。ガード成功ならfalse */
+  /** 敵からの攻撃。ガード／パリィ／見切り成功ならfalse（lastGuardに結果を入れる） */
   hurt(dmg: number, from: THREE.Vector3): boolean {
-    if (this.invuln > 0 || this.state === 'dead') return false;
+    if (this.invuln > 0 || this.state === 'dead') {
+      this.lastGuard = null;
+      return false;
+    }
     const dx = from.x - this.pos.x;
     const dz = from.z - this.pos.z;
     const d = Math.hypot(dx, dz) || 1;
     if (this.guarding) {
       const dot = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) / d;
       if (dot > 0.3) {
+        // パリィ：ガード開始から0.3秒以内のタイミングで弾き返す
+        if (this.guardT >= 0 && this.guardT <= 0.3) {
+          this.lastGuard = 'parry';
+          this.invuln = 0.4;
+          this.hitStop = 0.14;
+          this.shake = Math.max(this.shake, 0.4);
+          audio.play('block');
+          this.fx.burst(new THREE.Vector3(this.pos.x + Math.sin(this.yaw) * 0.55, this.pos.y + 1.2, this.pos.z + Math.cos(this.yaw) * 0.55), 20, 0xffe27a, 5, 0.2, 0.4);
+          this.gs.toast('パリィ成功！ 敵が大きくひるんだ', 'good');
+          this.gs.tip('parry', 'パリィ：攻撃が来る直前にガードを押すと弾き返せる。すぐ反撃しよう', 7);
+          return false;
+        }
+        this.lastGuard = 'block';
         audio.play('block');
         this.invuln = 0.3;
         this.vel.x -= (dx / d) * 4;
@@ -203,6 +231,20 @@ export class Player {
         return false;
       }
     }
+    // 見切り回避：直撃直前のジャンプで時間を見切り、連撃チャンスへ
+    if (this.jumpT < 0.28 && (this.state === 'ground' || this.state === 'air' || this.state === 'glide')) {
+      this.lastGuard = 'dodge';
+      this.invuln = 0.7;
+      this.flowT = 2.4;
+      this.hitStop = 0.5;
+      this.shake = Math.max(this.shake, 0.3);
+      audio.play('freeze');
+      this.fx.burst(new THREE.Vector3(this.pos.x, this.pos.y + 1.2, this.pos.z), 24, 0x9fe8ff, 4, 0.18, 0.6, -0.5, 1);
+      this.gs.toast('見切り！ 時間が止まった——連撃のチャンス！', 'good');
+      this.gs.tip('flow', '見切り成功！ 数秒間、攻撃が高速・ダメージ2倍になる', 7);
+      return false;
+    }
+    this.lastGuard = null;
     this.damageRaw(this.gs.mitigate(dmg));
     this.invuln = 1.0;
     if (this.state === 'ride') return true;
@@ -360,6 +402,7 @@ export class Player {
     this.hitFlash = Math.max(0, this.hitFlash - dt);
     this.blink = Math.max(0, this.blink - dt);
     this.eatCd = Math.max(0, this.eatCd - dt);
+    this.flowT = Math.max(0, this.flowT - dt);
     this.comboTimer -= dt;
 
     const lock = !!gs.dialogue || this.state === 'dead';
@@ -398,6 +441,14 @@ export class Player {
       guardHeld: !lock && (inp.btn(2) || inp.down('KeyF')),
       aimHeld: !lock && inp.down('KeyT'),
     };
+
+    // パリィ／見切りのタイミング計測
+    if (f.guardHeld) {
+      if (this.guardT < 0) this.guardT = 0;
+      else this.guardT += dt;
+    } else this.guardT = -1;
+    if (f.jumpPressed) this.jumpT = 0;
+    else this.jumpT += dt;
 
     if (!lock && inp.edge('KeyR')) this.eat();
     if (!lock && inp.edge('KeyQ')) this.cycleWeapon();
@@ -838,6 +889,15 @@ export class Player {
     }
     const nx = this.pos.x + this.vel.x * dt;
     const nz = this.pos.z + this.vel.z * dt;
+    // 氷柱などの水面上の足場にはこのまま這い上がれる
+    const pf = this.world.platformAt(nx, nz);
+    if (pf && pf.y > WATER_LEVEL && this.pos.y < pf.y - 0.3) {
+      this.pos.set(nx, pf.y, nz);
+      this.state = 'ground';
+      this.vel.set(0, 0, 0);
+      audio.play('land');
+      return;
+    }
     const g = heightAt(nx, nz);
     if (g > WATER_LEVEL - 0.7) {
       const s = slopeAt(nx, nz);
@@ -1000,7 +1060,7 @@ export class Player {
     this.trailGroup.position.set(this.pos.x, this.pos.y + 1.15, this.pos.z);
     if (f.attack && canAct && this.attackT <= 0 && !this.guarding && !aimWanted) {
       this.combo = this.comboTimer > 0 ? (this.combo + 1) % 3 : 0;
-      this.attackDur = this.weapon.dur * (this.combo === 2 ? 1.45 : 1);
+      this.attackDur = this.weapon.dur * (this.combo === 2 ? 1.45 : 1) * (this.flowT > 0 ? 0.45 : 1);
       this.attackT = this.attackDur;
       this.attackHit = false;
       this.comboTimer = this.attackDur + 0.5;
@@ -1065,7 +1125,9 @@ export class Player {
     const w = this.weapon;
     const mult = this.combo === 2 ? 1.6 : this.combo === 1 ? 1.15 : 1;
     const atb = this.gs.buffs.attack;
-    const dmg = Math.round(w.dmg * mult * (atb ? 1 + 0.25 * atb.level : 1));
+    // 見切り中はダメージ2倍
+    const flowMul = this.flowT > 0 ? 2 : 1;
+    const dmg = Math.round(w.dmg * mult * flowMul * (atb ? 1 + 0.25 * atb.level : 1));
     const range = w.range + (this.combo === 2 ? 0.4 : 0);
     const minDot = 1 - w.arc * 2;
     let hit = false;

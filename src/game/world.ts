@@ -8,6 +8,7 @@ import { GameState } from './state';
 import { Particles } from './fx';
 import { audio } from './audio';
 import { Grass, windTime } from './grass';
+import { fireField } from './fire';
 import { WEAPONS, type WeaponId } from './weapons';
 
 // ───────────── 当たり判定（円柱） ─────────────
@@ -319,14 +320,26 @@ export class World {
     this.updrafts.push({ x, z, r, top: gy + 30, mesh: cyl });
   }
 
-  /** 上昇気流の強さ。0なら圏外 */
+  /** 上昇気流の強さ。0なら圏外（燃えている草原も上昇気流になる） */
   updraftAt(pos: THREE.Vector3): number {
     for (const u of this.updrafts) {
       const dx = pos.x - u.x;
       const dz = pos.z - u.z;
       if (dx * dx + dz * dz < u.r * u.r && pos.y < u.top && pos.y > heightAt(u.x, u.z) - 2) return 1;
     }
+    if (fireField.burningAt(pos.x, pos.z) > 0 && pos.y < heightAt(pos.x, pos.z) + 8) return 1;
     return 0;
+  }
+
+  /** その位置の足場（氷柱・祠の台座など）。水面上なら水から這い上がるのに使える */
+  platformAt(x: number, z: number): Platform | null {
+    let best: Platform | null = null;
+    for (const p of this.platforms) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      if (dx * dx + dz * dz < p.r * p.r && (!best || p.y > best.y)) best = p;
+    }
+    return best;
   }
 
   private place(obj: THREE.Object3D, x: number, z: number, yOff = 0, ry = 0) {

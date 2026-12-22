@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt, normalY, terrainColorRGB } from './terrain';
 import { hash2, noise2, smoothstep } from './noise';
+import { fireField } from './fire';
 
 /** 風の時間（草・木の揺れで共有） */
 export const windTime = { value: 0 };
@@ -20,6 +21,7 @@ export class Grass {
   private pv = new THREE.Vector3();
   private sv = new THREE.Vector3();
   private col = new THREE.Color();
+  private scorchCol = new THREE.Color('#4a3f33');
   private rgb = [0, 0, 0];
 
   constructor(scene: THREE.Scene) {
@@ -122,6 +124,9 @@ export class Grass {
         if (s < 0.06) continue;
         terrainColorRGB(h, ny, x, z, this.rgb);
         this.col.setRGB(this.rgb[0] * 1.1, this.rgb[1] * 1.12, this.rgb[2] * 1.08, THREE.SRGBColorSpace);
+        // 火の化学反応：燃えた場所の草は焦げる
+        const sc = fireField.scorchAt(x, z);
+        if (sc > 0) this.col.lerp(this.scorchCol, sc * 0.9);
         this.e.set(0, h1 * Math.PI * 2, 0);
         this.q.setFromEuler(this.e);
         this.pv.set(x, h - 0.02, z);
@@ -130,7 +135,7 @@ export class Grass {
         this.mesh.setMatrixAt(n, this.m4);
         this.mesh.setColorAt(n, this.col);
         n++;
-        if (h3 > 0.94 && f < this.FMAX && fade > 0.5 && h < 50) {
+        if (h3 > 0.94 && f < this.FMAX && fade > 0.5 && h < 50 && sc < 0.25) {
           this.pv.set(x + 0.3, h, z - 0.2);
           this.sv.set(1, 1, 1);
           this.q.identity();
