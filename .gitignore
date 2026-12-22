@@ -1,5 +1,5 @@
 node_modules/
-.pwbrowsers/
-.pwlibs/
-shots/
 dist/
+*.local
+.DS_Store
+*.log
