@@ -179,7 +179,12 @@ export class Hud {
     const bCont = this.el("button", "btn", btns, "つづきから");
     const bSet = this.el("button", "btn", btns, "設定");
     this.titleWrap.dataset.start = "";
-    bStart.onclick = () => this.titleWrap.dispatchEvent(new CustomEvent("game-start", { detail: { load: false } }));
+    bStart.onclick = () => this.titleWrap.dispatchEvent(
+  new CustomEvent("game-start", {
+    bubbles: true,
+    detail: { load: false }
+  })
+);
     bCont.onclick = () => this.titleWrap.dispatchEvent(new CustomEvent("game-start", { detail: { load: true } }));
     bSet.onclick = () => this.showSettings("title");
     this.refreshContinue(bCont);
