@@ -1,0 +1,463 @@
+:root {
+  --hud-font: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --title-font: "Cinzel", "Times New Roman", serif;
+  --good: #5ad07a;
+  --bad: #e05a4a;
+  --gold: #ffd84a;
+  --panel: rgba(10, 14, 20, 0.72);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: var(--hud-font);
+  color: #eef2f6;
+  user-select: none;
+}
+
+#root canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ───────── HUD ───────── */
+#hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+#hud .overlay {
+  pointer-events: auto;
+}
+
+.hud-top {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.hearts {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 240px;
+  gap: 2px;
+}
+.heart {
+  font-size: 22px;
+  color: #3a1418;
+  text-shadow: 0 1px 2px #000a;
+  line-height: 1;
+}
+.heart.full {
+  color: #e83a4a;
+}
+.heart.half {
+  color: #e83a4a;
+  clip-path: inset(0 50% 0 0);
+}
+
+.stamina {
+  position: absolute;
+  top: 52px;
+  left: 6px;
+  width: 74px;
+  height: 74px;
+}
+.stamina-arc {
+  --frac: 1;
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    conic-gradient(
+      from 210deg,
+      #9adf4a calc(var(--frac) * 270deg),
+      transparent 0
+    );
+  -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%);
+  mask: radial-gradient(circle, transparent 58%, #000 60%);
+  filter: drop-shadow(0 1px 2px #0008);
+}
+.stamina-peg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px;
+  border-radius: 50%;
+  background: #dfe8d0;
+  box-shadow: 0 0 4px #0008;
+}
+
+.inventory {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--panel);
+  border: 1px solid #ffffff22;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 15px;
+}
+.inv-item {
+  letter-spacing: 0.04em;
+}
+
+.weapon-box {
+  position: absolute;
+  top: 14px;
+  right: 210px;
+  background: var(--panel);
+  border: 1px solid #ffffff22;
+  border-radius: 8px;
+  padding: 6px 12px;
+  min-width: 130px;
+  text-align: right;
+}
+.weapon-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+.weapon-dur {
+  height: 5px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: #ffffff22;
+  overflow: hidden;
+  position: relative;
+}
+.weapon-dur::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: inherit;
+}
+
+.rune-row {
+  position: absolute;
+  left: 16px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+.rune {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  color: #eef2f6;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-family: var(--hud-font);
+  font-size: 13px;
+  cursor: pointer;
+}
+.rune .rune-key {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff22;
+  border-radius: 4px;
+  font-weight: 700;
+}
+.rune.active {
+  border-color: var(--gold);
+  box-shadow: 0 0 10px #ffd84a66;
+}
+.rune.off {
+  opacity: 0.38;
+}
+
+.minimap {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 176px;
+  text-align: center;
+}
+.minimap canvas {
+  border-radius: 50%;
+  box-shadow: 0 2px 12px #000a;
+}
+.region {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 3px #000;
+}
+.clock {
+  font-size: 12px;
+  opacity: 0.9;
+  text-shadow: 0 1px 3px #000;
+}
+
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 22px;
+  color: #ffffffcc;
+  text-shadow: 0 0 6px #000;
+}
+.crosshair.aiming {
+  color: var(--gold);
+  font-size: 26px;
+}
+
+.prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 15px;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 8px 18px;
+  font-size: 15px;
+  border: 1px solid #ffffff22;
+}
+.toast.good {
+  border-color: var(--good);
+  color: var(--good);
+}
+.toast.bad {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.tip {
+  position: absolute;
+  left: 50%;
+  top: 24%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  color: #cfe0ee;
+  text-shadow: 0 1px 4px #000;
+}
+
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  text-align: center;
+  animation: bannerIn 0.4s ease-out;
+}
+.banner-title {
+  font-family: var(--title-font);
+  font-size: 42px;
+  letter-spacing: 0.12em;
+  text-shadow: 0 2px 18px #000c, 0 0 40px #3a6fd866;
+}
+.banner-sub {
+  font-size: 16px;
+  margin-top: 6px;
+  color: #cfe0ee;
+  text-shadow: 0 1px 6px #000;
+}
+@keyframes bannerIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-12px);
+  }
+}
+
+.dmg-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 40%, #c0203aaa 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.dmg-flash.on {
+  animation: dmgFlash 0.45s ease-out;
+}
+@keyframes dmgFlash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ───────── オーバーレイ共通 ───────── */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 8, 14, 0.55);
+  backdrop-filter: blur(3px);
+  z-index: 20;
+}
+.overlay.dim {
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.title-card,
+.pause-card,
+.map-card {
+  background: linear-gradient(180deg, rgba(14, 20, 30, 0.92), rgba(8, 12, 18, 0.95));
+  border: 1px solid #ffffff2a;
+  border-radius: 14px;
+  padding: 30px 40px;
+  text-align: center;
+  box-shadow: 0 12px 60px #000c;
+}
+
+.title-logo {
+  font-family: var(--title-font);
+  font-size: 72px;
+  line-height: 1.02;
+  letter-spacing: 0.14em;
+  background: linear-gradient(180deg, #ffe9a8, #e8b84a 60%, #a87c28);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 12px #000a);
+}
+.title-sub {
+  margin-top: 10px;
+  letter-spacing: 0.3em;
+  color: #bcd0e4;
+  font-size: 15px;
+}
+.title-controls {
+  margin: 22px auto 0;
+  font-size: 13px;
+  line-height: 1.9;
+  color: #9fb4c8;
+  max-width: 520px;
+}
+.title-btns {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 26px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  font-family: var(--hud-font);
+  font-size: 16px;
+  padding: 11px 26px;
+  border-radius: 9px;
+  border: 1px solid #ffffff3a;
+  background: #1a2432;
+  color: #eef2f6;
+  cursor: pointer;
+  transition: transform 0.08s, background 0.15s;
+}
+.btn:hover {
+  background: #26344a;
+  transform: translateY(-1px);
+}
+.btn.primary {
+  background: linear-gradient(180deg, #3a6fd8, #2a4fa8);
+  border-color: #6a9aff88;
+  font-weight: 700;
+}
+.btn.primary:hover {
+  background: linear-gradient(180deg, #4a7fe8, #3a5fbb);
+}
+
+.pause-card h2 {
+  font-family: var(--title-font);
+  font-size: 34px;
+  letter-spacing: 0.14em;
+  margin-bottom: 8px;
+}
+.pause-card h2.red {
+  color: var(--bad);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 14px 0;
+  font-size: 15px;
+}
+.setting-row input[type="range"] {
+  width: 200px;
+  accent-color: var(--gold);
+}
+
+/* ───────── マップ ───────── */
+.map-card h2 {
+  font-family: var(--title-font);
+  letter-spacing: 0.2em;
+  margin-bottom: 14px;
+}
+.map-box {
+  position: relative;
+  width: min(64vh, 640px);
+  height: min(64vh, 640px);
+  border: 2px solid #ffffff33;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0c1016;
+}
+.map-box canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.map-card .btn {
+  margin-top: 16px;
+}
+
+@media (max-width: 720px) {
+  .title-logo {
+    font-size: 46px;
+  }
+  .minimap {
+    width: 130px;
+  }
+  .weapon-box {
+    right: 160px;
+  }
+}
