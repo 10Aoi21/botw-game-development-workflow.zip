@@ -93,6 +93,24 @@ BotWの核心要素の追加。TODOのうち以下を実装:
 気温・防具・料理・ボス・爆弾・時間停止・上昇気流の検証を追加）全通過。
 ※この実行環境ではブラウザバイナリのダウンロードがブロックされ実描画テストは未実施（プレビューで確認可）。
 
+### Round 6（v0.6）— 馬・弓矢・第二章・タッチ操作・GitHub Pages公開
+BotWらしさの補強として:
+- **馬（新規 `horse.ts`）**：調教済み2頭（白馬ルーメン＝台地西、茶馬ダイチ＝東の平野）と野生馬1頭（北の荒野）。
+  Eで乗る（高速接近・未調教だと逃げる）、Shiftでギャロップ（馬スタミナ消費・疲労）、Spaceでジャンプ、
+  騎乗中も攻撃可、Eで下馬。Xキーで笛を吹くと調教済みの馬が寄ってくる。位置はセーブ対象。
+- **弓矢**：弓兵コボルドのドロップ（弓/矢）＋ミナの店で購入（弓150◆／矢×10=30◆）。
+  T長押し（パッドLT／タッチ「弓構え」）で構え、クリックで射る（ダメージ15）。
+  空中では落下が緩やかになる（BotWの慢速っぽい落下）。敵の矢システムを流用（owner付き）。
+- **第二章ストーリー**：メインに q2_horse/q2_bow/q2_desert/q2_snow、記憶 horse/bowmem/desert/snow を追加。
+  荒神撃破後もミナのセリフが変化。目標表示は馬の位置を追跡。
+- **タッチ操作**：タッチ端末では左スティック＋右側ドラッグ視点＋ボタン群（攻撃/跳ぶ/調べる/弓構え/ガード/爆弾/時間停止/笛）。
+- **GitHub Pages公開**：`.github/workflows/pages.yml`（mainへのpushでビルド＆デプロイ）。
+  Source=GitHub Actions 前提。URL: https://10aoi21.github.io/botw-game-development-workflow.zip/
+  `.github/workflows/ci.yml` で tsc/build/smoke.ts/browser-test.mjs を自動実行。
+
+検証: `tsc --noEmit` 成功 / `npm run build` 成功 / `npx tsx scripts/smoke.ts`（[12]馬スポーン・騎乗・下馬・
+野生馬flee・セーブ往復、[13]弓発射・命中・空中減速・矢なしガード、[14]矢/弓ピックアップを追加）全通過。
+
 ## 検証の手順
 - `npx tsc --noEmit` / `npm run build`
 - `npx tsx scripts/smoke.ts`（Node単体、WebGL不要）
@@ -111,13 +129,14 @@ BotWの核心要素の追加。TODOのうち以下を実装:
 | `world.ts` | 世界の構築・当たり判定(`Colliders`)・インタラクト物・`serialize/deserialize` |
 | `grass.ts` | プレイヤー周辺の草・花（風で揺れる、裏面も明るい） |
 | `models.ts` | 主人公・敵・NPC・塔・祠など全てコード生成の3Dモデル |
-| `player.ts` | ground/air/glide/climb/tower/swim/dead の状態機械 |
+| `player.ts` | ground/air/glide/climb/tower/swim/ride/dead の状態機械（騎乗・弓構え含む） |
+| `horse.ts` | 馬の状態機械（放牧/徘徊/逃走/笛寄せ/騎乗）と歩行アニメ |
 | `enemies.ts` | コボルドAI＋`saveState/loadState` |
 | `fx.ts` | パーティクル、空・昼夜・雨・雲・星、ライト |
 | `game.ts` | レンダラー・カメラ・ループ・地図・マーカー・セーブ・試練・HUD通知 |
-| `save.ts` | セーブスキーマ(v2)と localStorage 入出力 |
+| `save.ts` | セーブスキーマ(v3、矢/弓/馬の状態含む)と localStorage 入出力 |
 | `items.ts` | 食材・料理の定義と `cook()` |
-| `story.ts` | 記憶(10個)と冒険記録(クエスト)の定義 |
+| `story.ts` | 記憶(15個)と冒険記録(クエスト。第一章+第二章)の定義 |
 | `post.ts` | EffectComposer（ブルーム・色調整） |
 | `beacons.ts` | 目標とピンの光の柱 |
 | `armor.ts` | 防具の定義（防御・耐寒・耐暑・店価格） |
@@ -136,14 +155,14 @@ BotWの核心要素の追加。TODOのうち以下を実装:
 - [x] 店・ルピーの使い道（ミナの店で食材/武器/防具を買う）（Round 5）
 - [x] 設定画面（感度・音量・画質）／ゲームパッド対応（Round 5）
 - [x] 上昇気流・温度（雪山/砂漠）（Round 5）
-- [ ] 馬（乗り物）（Round 6候補）
+- [x] 馬（乗り物）・笛で呼ぶ・野生馬ステルス接近（Round 6）
 - [x] 武器の種類・耐久度、拾った武器の持ち替え（Round 3）
 - [x] 祠の中身（4種の試練）（Round 3）
 - [ ] 料理（たき火で食材を調理して回復量UP）
 - [x] 風の上昇気流 / 温度(雪山・砂漠)（Round 5）／ 馬はRound 6候補
 - [x] 敵のバリエーション（弓兵・大型）、ボス戦（Round 4〜5）
 - [x] ステルス（しゃがみ）と背後攻撃ボーナス（Round 5）
-- [x] ゲームパッド対応（Round 5）／ [ ] タッチ操作
+- [x] ゲームパッド対応（Round 5）／ [x] タッチ操作（Round 6）
 - [ ] 見た目の強化（トゥーン調の輪郭、水の反射、ポストプロセス）
 - [ ] 地形チャンク化で更に広いマップ、ロード画面
 - [ ] 設定画面（感度・音量・画質）

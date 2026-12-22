@@ -37,6 +37,18 @@ export function Hud({ h, help }: { h: HudState; help: boolean }) {
           {h.inUpdraft && (
             <span className="animate-pulse rounded-full bg-sky-400/85 px-2.5 py-0.5 text-[11px] font-bold text-white shadow">🌀 上昇気流</span>
           )}
+          {h.hasBow && (
+            <span className="glass-soft rounded-full px-2.5 py-0.5 text-[11px] font-bold text-amber-100" title="矢の残り（T長押しで構え、クリックで射る）">🏹 ×{h.arrows}</span>
+          )}
+          {h.riding && (
+            <span className="flex items-center gap-2 rounded-full bg-amber-500/85 px-2.5 py-0.5 text-[11px] font-bold text-white shadow">
+              🐎 {h.riding.name}
+              <span className="h-[5px] w-16 overflow-hidden rounded-full bg-black/40">
+                <span className={'block h-full ' + (h.riding.exhausted ? 'bg-red-300' : 'bg-amber-200')} style={{ width: `${Math.round(h.riding.staminaRatio * 100)}%` }} />
+              </span>
+              {h.riding.exhausted ? '疲労中' : '疾走可'}
+            </span>
+          )}
         </div>
         {h.buffs.length > 0 && (
           <div className="mt-2 flex gap-2">
@@ -69,6 +81,19 @@ export function Hud({ h, help }: { h: HudState; help: boolean }) {
             {h.objective.dist !== null && <span className="tabular-nums text-[13px] font-medium text-white/70">{h.objective.dist}m</span>}
           </div>
           <div className={`mt-0.5 text-[12px] ${h.objective.trial ? 'text-cyan-100' : 'text-white/75'}`}>{h.objective.sub}</div>
+        </div>
+      )}
+
+      {/* 弓の照準 */}
+      {h.aiming && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
+          <div className="relative h-10 w-10">
+            <span className="absolute left-1/2 top-0 h-3 w-[2px] -translate-x-1/2 bg-white/90 shadow" />
+            <span className="absolute bottom-0 left-1/2 h-3 w-[2px] -translate-x-1/2 bg-white/90 shadow" />
+            <span className="absolute left-0 top-1/2 h-[2px] w-3 -translate-y-1/2 bg-white/90 shadow" />
+            <span className="absolute right-0 top-1/2 h-[2px] w-3 -translate-y-1/2 bg-white/90 shadow" />
+            <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-300" />
+          </div>
         </div>
       )}
 

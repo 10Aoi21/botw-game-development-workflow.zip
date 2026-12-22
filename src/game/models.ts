@@ -675,3 +675,101 @@ export function createRockGeo(): THREE.BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
+
+// ───────────── 馬 ─────────────
+export interface HorseRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  neck: THREE.Group;
+  head: THREE.Group;
+  legs: THREE.Group[];
+  tail: THREE.Group;
+  mats: THREE.MeshToonMaterial[];
+}
+
+const HORSE_COLORS = [
+  { coat: '#8a5a3a', mane: '#3a2a1a', blanket: '#c94a4a' },
+  { coat: '#e8e0d0', mane: '#b8a888', blanket: '#3a6fb0' },
+  { coat: '#4a3a30', mane: '#1c1410', blanket: '#3aa06a' },
+];
+
+export function createHorse(variant = 0): HorseRig {
+  const c = HORSE_COLORS[variant % HORSE_COLORS.length];
+  const coat = tn(c.coat);
+  const maneM = tn(c.mane);
+  const dark = tn('#1a1410');
+  const blanketM = tn(c.blanket);
+  const mats = [coat, maneM, blanketM];
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  // 胴体（前方向 = +z）
+  const torso = add(body, new THREE.CapsuleGeometry(0.44, 1.15, 4, 12), coat, 0, 1.12, 0);
+  torso.rotation.x = Math.PI / 2;
+  torso.scale.set(0.92, 1, 1);
+  const chest = add(body, new THREE.SphereGeometry(0.42, 12, 10), coat, 0, 1.08, 0.62);
+  chest.scale.set(0.9, 1, 1);
+  const rump = add(body, new THREE.SphereGeometry(0.44, 12, 10), coat, 0, 1.14, -0.62);
+  rump.scale.set(0.95, 1, 0.95);
+
+  // 鞍と鞍布
+  add(body, new THREE.BoxGeometry(0.72, 0.1, 0.85), blanketM, 0, 1.48, 0.02);
+  add(body, new THREE.BoxGeometry(0.5, 0.16, 0.55), tn('#7a5530'), 0, 1.58, 0.02);
+  add(body, new THREE.TorusGeometry(0.1, 0.025, 6, 12), tn('#d9b34a'), 0, 1.68, 0.24);
+
+  // 首＋頭
+  const neck = new THREE.Group();
+  neck.position.set(0, 1.32, 0.78);
+  body.add(neck);
+  const neckM = add(neck, new THREE.CapsuleGeometry(0.21, 0.55, 4, 10), coat, 0, 0.3, 0.12);
+  neckM.rotation.x = 0.6;
+  const mane = add(neck, new THREE.BoxGeometry(0.09, 0.85, 0.3), maneM, 0, 0.38, -0.06);
+  mane.rotation.x = 0.6;
+  const head = new THREE.Group();
+  head.position.set(0, 0.62, 0.38);
+  neck.add(head);
+  const skull = add(head, new THREE.BoxGeometry(0.3, 0.34, 0.62), coat, 0, 0, 0.18);
+  skull.scale.set(1, 1, 1);
+  add(head, new THREE.BoxGeometry(0.2, 0.22, 0.3), tn(c.coat === '#e8e0d0' ? '#cbbfa8' : '#6a4530'), 0, -0.06, 0.52);
+  add(head, new THREE.ConeGeometry(0.06, 0.2, 5), coat, 0.1, 0.26, -0.05).rotation.z = -0.25;
+  add(head, new THREE.ConeGeometry(0.06, 0.2, 5), coat, -0.1, 0.26, -0.05).rotation.z = 0.25;
+  add(head, new THREE.SphereGeometry(0.035, 8, 8), dark, 0.15, 0.08, 0.34);
+  add(head, new THREE.SphereGeometry(0.035, 8, 8), dark, -0.15, 0.08, 0.34);
+  // 手綱
+  const rein = add(head, new THREE.TorusGeometry(0.16, 0.02, 5, 14), maneM, 0, -0.05, 0.42);
+  rein.rotation.x = 0.2;
+
+  // 脚（ピボットは付け根）
+  const mkLeg = (x: number, z: number) => {
+    const g = new THREE.Group();
+    g.position.set(x, 0.95, z);
+    add(g, new THREE.CapsuleGeometry(0.1, 0.62, 4, 8), coat, 0, -0.42, 0);
+    add(g, new THREE.BoxGeometry(0.16, 0.12, 0.2), dark, 0, -0.88, 0.03);
+    body.add(g);
+    return g;
+  };
+  const legs = [mkLeg(0.26, 0.62), mkLeg(-0.26, 0.62), mkLeg(0.27, -0.62), mkLeg(-0.27, -0.62)];
+
+  // 尻尾
+  const tail = new THREE.Group();
+  tail.position.set(0, 1.32, -0.92);
+  body.add(tail);
+  const tm = add(tail, new THREE.CapsuleGeometry(0.09, 0.6, 4, 8), maneM, 0, -0.35, -0.08);
+  tm.rotation.x = -0.35;
+
+  addOutlines(root);
+  return { root, body, neck, head, legs, tail, mats };
+}
+
+export function createArrowPickup(): THREE.Group {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const a = i * 0.5;
+    const shaft = add(g, new THREE.CylinderGeometry(0.016, 0.016, 0.85, 5), lam('#d9c9a0'), Math.cos(a) * 0.06, 0.3, Math.sin(a) * 0.06);
+    shaft.rotation.z = 0.35 * Math.cos(a);
+    shaft.rotation.x = 0.35 * Math.sin(a);
+    add(g, new THREE.ConeGeometry(0.035, 0.12, 5), lam('#9aa8b0'), Math.cos(a) * 0.22, 0.62, Math.sin(a) * 0.22);
+  }
+  return g;
+}

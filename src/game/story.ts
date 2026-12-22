@@ -70,6 +70,30 @@ export const MEMORIES: MemoryDef[] = [
     hint: '星喰いの荒神を倒す',
   },
   {
+    id: 'horse',
+    title: '馬との旅',
+    text: '笛の音に耳を澄ますと、遠くで草をはむ馬がこちらを向いた。背に乗れば、風の色が変わる。世界は広い。だが馬がいれば、山も川も、ただの遠回りにはならない。',
+    hint: '馬に乗る',
+  },
+  {
+    id: 'bowmem',
+    title: '弓の記憶',
+    text: 'つるを引く指に、覚えのある震え。射た矢の軌道が、身体の方が先に知っていた。失くしたはずの記憶は、血の中に静かに残っているらしい。',
+    hint: '弓を手に入れる',
+  },
+  {
+    id: 'desert',
+    title: '灼砂の荒野',
+    text: '昼の砂漠は、白い光に満ちていた。熱気の中を歩くたび、星見の民がなぜ砂漠に装束を残したのかが分かった気がする。影は、自分の足もとにしかなかった。',
+    hint: '灼砂の荒野を訪れる',
+  },
+  {
+    id: 'snow',
+    title: '凍える山',
+    text: '雪の稜線に立つと、息が白く凍った。寒さに震えながらも空は澄み、世界の果てまで見渡せた。千年の風は、ここでも同じ音を立てていた。',
+    hint: '灰嶺山脈の高地に立つ',
+  },
+  {
     id: 'final',
     title: '星のかけら',
     text: '四つのかけらが胸の光と響き合った。全てを思い出したわけじゃない。けれど、行くべき場所は分かる。——旅は、まだ続く。',
@@ -94,6 +118,7 @@ interface Ctx {
   shrines: { x: number; z: number; done: boolean; name: string }[];
   npc: { x: number; z: number };
   boss: { x: number; z: number };
+  horses: { x: number; z: number; owned: boolean }[];
   from: { x: number; z: number };
   weaponKinds: number;
 }
@@ -178,6 +203,44 @@ export function buildQuests(c: Ctx): QuestView[] {
     done: bossDown,
     main: true,
   });
+
+  // ── 第二章（荒神撃破後の旅） ──
+  const nearHorse = [...c.horses].sort((a, b) => d(a.x, a.z) - d(b.x, b.z))[0];
+  const ch2: QuestView[] = [
+    {
+      id: 'q2_horse',
+      title: '馬に乗る',
+      desc: '調教済みの馬は台地の西と東の平野にいる。野生馬はしゃがんでそっと近づこう。笛（X）で呼べる。',
+      done: !!gs.flags.rodeHorse,
+      main: true,
+      target: nearHorse ? { x: nearHorse.x, z: nearHorse.z, label: '馬' } : undefined,
+    },
+    {
+      id: 'q2_bow',
+      title: '弓を手に入れる',
+      desc: '弓兵コボルドの落とし物か、ミナの店で買える。T長押しで構え、クリックで射る。',
+      done: !!gs.flags.hasBow,
+      main: true,
+      target: { x: c.npc.x, z: c.npc.z, label: 'ミナの店' },
+    },
+    {
+      id: 'q2_desert',
+      title: '灼砂の荒野を訪れる',
+      desc: '南東の低地。昼は灼けるような暑さだ。耐暑の装備か、氷結の実のシャーベットを。',
+      done: !!gs.flags.visitedDesert,
+      main: true,
+      target: { x: 185, z: 195, label: '灼砂の荒野' },
+    },
+    {
+      id: 'q2_snow',
+      title: '灰嶺山脈の高地に立つ',
+      desc: '南北の雪の山々。標高が高いほど凍える。防寒具と唐辛子スープで備えよう。',
+      done: !!gs.flags.visitedSnow,
+      main: true,
+      target: { x: 0, z: -318, label: '灰嶺山脈' },
+    },
+  ];
+  main.push(...ch2);
 
   const sub: QuestView[] = [
     {

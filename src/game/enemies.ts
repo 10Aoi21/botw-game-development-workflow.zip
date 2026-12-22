@@ -70,13 +70,15 @@ interface ArrowObj {
   mesh: THREE.Group;
   vel: THREE.Vector3;
   life: number;
+  owner: 'enemy' | 'player';
+  dmg: number;
 }
 
 export class Arrows {
   list: ArrowObj[] = [];
   constructor(private scene: THREE.Scene, private fx: Particles) {}
 
-  fire(from: THREE.Vector3, to: THREE.Vector3, speed = 24) {
+  fire(from: THREE.Vector3, to: THREE.Vector3, speed = 24, owner: 'enemy' | 'player' = 'enemy', dmg = 2) {
     const g = new THREE.Group();
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.95, 5), new THREE.MeshBasicMaterial({ color: '#d9c9a0' }));
     shaft.rotation.x = Math.PI / 2;
@@ -93,7 +95,7 @@ export class Arrows {
     dir.normalize();
     g.lookAt(from.clone().add(dir));
     this.scene.add(g);
-    this.list.push({ mesh: g, vel: dir.multiplyScalar(speed), life: 4 });
+    this.list.push({ mesh: g, vel: dir.multiplyScalar(speed), life: 4, owner, dmg });
     if (this.list.length > 24) this.kill(0);
   }
 
@@ -107,7 +109,7 @@ export class Arrows {
     while (this.list.length) this.kill(0);
   }
 
-  update(dt: number, player: Player) {
+  update(dt: number, player: Player, enemies: Enemy[] = []) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const a = this.list[i];
       a.life -= dt;
@@ -120,12 +122,27 @@ export class Arrows {
         this.fx.burst(p, 5, 0xcbb98a, 1.5, 0.1, 0.3);
         remove = true;
       }
-      if (!remove && !player.dead) {
+      if (!remove && a.owner === 'player') {
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          const dx = p.x - e.pos.x;
+          const dz = p.z - e.pos.z;
+          const rr = 0.75 + e.radius;
+          if (dx * dx + dz * dz < rr * rr && Math.abs(p.y - (e.pos.y + 1.1 * e.baseScale)) < 1.5 * e.baseScale) {
+            const from = p.clone().sub(a.vel.clone().multiplyScalar(0.2));
+            e.hurt(a.dmg, from, 9);
+            this.fx.burst(p, 10, 0xffd36a, 3, 0.16, 0.4);
+            audio.play('hit');
+            remove = true;
+            break;
+          }
+        }
+      } else if (!remove && !player.dead) {
         const dx = p.x - player.pos.x;
         const dz = p.z - player.pos.z;
         if (dx * dx + dz * dz < 0.45 && Math.abs(p.y - (player.pos.y + 1.0)) < 1.0) {
           const from = p.clone().sub(a.vel.clone().multiplyScalar(0.2));
-          player.hurt(2, from);
+          player.hurt(a.dmg, from);
           this.fx.burst(p, 8, 0xfff0a0, 2.5, 0.12, 0.3);
           remove = true;
         }
@@ -288,6 +305,11 @@ export class Enemy implements Target {
     this.fx.burst(p, 26, 0x8a6fb3, 3.5, 0.5, 0.9, -0.5, 1.2);
     this.fx.burst(p, 12, 0xffffff, 2.5, 0.25, 0.6, 0, 1);
     const r = Math.random();
+    if (this.kind === 'archer') {
+      if (Math.random() < 0.65) this.world.spawnPickup('arrow', this.pos.x + 0.8, this.pos.z + 0.4, 3);
+      else if (!this.gs.hasBow) this.world.spawnPickup('bow', this.pos.x + 0.8, this.pos.z + 0.4);
+      else this.world.spawnPickup('arrow', this.pos.x + 0.8, this.pos.z + 0.4, 5);
+    }
     const big = this.kind === 'brute';
     if (r < (big ? 0.9 : 0.4)) this.world.spawnPickup('meat', this.pos.x + 0.6, this.pos.z + 0.3);
     else if (r < 0.55) this.world.spawnPickup('mushroom', this.pos.x - 0.6, this.pos.z + 0.3);

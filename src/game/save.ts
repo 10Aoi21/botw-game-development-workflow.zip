@@ -20,6 +20,8 @@ export interface SaveData {
     hearts: number;
     hp: number;
     rupees: number;
+    arrows?: number;
+    hasBow?: boolean;
     seeds: number;
     orbs: number;
     towers: number;
@@ -36,6 +38,7 @@ export interface SaveData {
   enemies: EnemySave[];
   weapons?: { slots: (string | null)[]; idx: number; dur: number[] };
   armor?: { owned: string[]; equipped: Record<string, string | null> };
+  horses?: { x: number; z: number; yaw: number; owned: boolean }[];
   world: WorldSave;
   explored: string;
   hour: number;

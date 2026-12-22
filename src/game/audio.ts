@@ -123,6 +123,14 @@ class AudioSys {
       case 'jump':
         this.tone(260, 0.12, 'sine', 0.08, 420);
         break;
+      case 'whistle':
+        this.tone(2100, 0.16, 'sine', 0.10, 2500);
+        this.noise(0.22, 0.05, 2600, 'bandpass', 0, 2);
+        break;
+      case 'neigh':
+        this.tone(420, 0.28, 'sawtooth', 0.10, 720);
+        this.tone(650, 0.3, 'sawtooth', 0.06, 380, 0.12);
+        break;
       case 'boom':
         this.noise(0.7, 0.6, 160, 'lowpass', 0, 0.4);
         this.tone(90, 0.7, 'sine', 0.5, 30);
