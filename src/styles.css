@@ -1,6 +1,6 @@
 :root {
-  --hud-font: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
-  --title-font: "Cinzel", "Times New Roman", serif;
+  --hud-font: "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --title-font: "Times New Roman", "Hiragino Mincho ProN", serif;
   --good: #5ad07a;
   --bad: #e05a4a;
   --gold: #ffd84a;
