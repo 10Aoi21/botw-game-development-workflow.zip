@@ -27,7 +27,7 @@ export class Game {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
-  private clock = new THREE.Clock();
+  private timer = new THREE.Timer();
   private input: Input;
   world: World;
   private sky: Sky;
@@ -670,16 +670,17 @@ export class Game {
 
   // ── メインループ ──
   start() {
-    const loop = () => {
+    const loop = (timestamp: number) => {
       if (this.disposed) return;
-      requestAnimationFrame(loop);
+      this.timer.update(timestamp);
       this.frame();
+      requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
 
   frame() {
-    const rawDt = this.clock.getDelta();
+    const rawDt = this.timer.getDelta();
     const dt = Math.min(rawDt, 0.05);
     this.t += dt;
 
